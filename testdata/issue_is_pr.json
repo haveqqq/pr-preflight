@@ -1,0 +1,12 @@
+{
+  "number": 7,
+  "title": "fix: crash on startup",
+  "state": "open",
+  "html_url": "https://github.com/acme/widget/pull/7",
+  "user": { "login": "alice" },
+  "assignees": [],
+  "pull_request": {
+    "url": "https://api.github.com/repos/acme/widget/pulls/7",
+    "html_url": "https://github.com/acme/widget/pull/7"
+  }
+}

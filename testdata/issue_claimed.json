@@ -1,0 +1,10 @@
+{
+  "number": 12,
+  "title": "feat: add dark mode",
+  "state": "open",
+  "html_url": "https://github.com/acme/widget/issues/12",
+  "user": { "login": "alice" },
+  "assignee": { "login": "bob" },
+  "assignees": [{ "login": "bob" }],
+  "pull_request": null
+}
