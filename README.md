@@ -30,6 +30,7 @@ GOPROXY=https://goproxy.cn,direct GOSUMDB=sum.golang.google.cn go build ./...
 ```sh
 pr-preflight check <owner/repo> [--issue N] [--base BRANCH] [--json] [--config FILE]
 pr-preflight rules      # 列出内置规则
+pr-preflight ui [--port 8788] [--host 127.0.0.1] [--no-open]   # 本地网页
 pr-preflight version
 ```
 
@@ -97,6 +98,34 @@ base: v1.2.9
 ```
 
 注意 `ignore` 用的是本工具的规则 id（`policy-ai`、`pr-template`…），不是文档里的短语。
+
+## 图形界面
+
+```sh
+pr-preflight ui                    # http://127.0.0.1:8788/，自动打开浏览器
+pr-preflight ui --port 8791        # 换端口
+pr-preflight ui --no-open          # 不自动开浏览器
+pr-preflight ui --host 0.0.0.0     # 对局域网开放，页面顶部会挂警告
+```
+
+单页、离线：HTML/CSS/JS 用 `go:embed` 编进二进制，不引前端框架、不用 CDN，断网也能开；深/浅色跟随系统的 `prefers-color-scheme`。
+
+页面能做的事：
+
+- 填 `owner/repo`（可选 Issue / Base）点「检查」，顶部结论条给出 PASS/WARN/BLOCK 和阻塞/警告/通过计数；
+- 每条规则一张卡片：级别、名称、消息、`文件:行号` 证据与原文片段；被 CI 跳过的 workflow 单独列出；
+- 底部「下一步建议」，以及导出 JSON、复制等价的 CLI 命令、打开仓库页；
+- 最近 10 次检查存在浏览器 `localStorage`，点一下就回看当时的结果；
+- 加载中显示耗时进度；`gh` 未登录、仓库不存在（404）、网络失败都会给出具体错误和排查提示，不会白屏。
+
+页面用的就是两个接口：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/check` | 请求 `{repo, issue?, base?}`，返回 `results[].{id,name,level,message,suggestion,evidence[].{file,line,snippet}}`、`verdict`、`counts`、`suggestions` |
+| GET | `/api/health` | `{ok: true, exposed: <bool>}`；`exposed` 为 true 时页面顶部显示非本机监听的警告 |
+
+错误统一是 `{"error": "..."}`：400 输入非法（repo 不是 `owner/name`、issue 不是正整数）、405 方法不对、429 已有检查在跑、502 GitHub / `gh` 读取失败。服务端直接复用 `internal/preflight` 的检查，不复制规则；同一时刻只跑一个检查。
 
 ## 规则列表
 
@@ -191,10 +220,11 @@ BLOCK  issue 实为 PR  #16911 是一个 PR 编号，不是 issue
 ```sh
 $ go test ./...
 ?   	github.com/pr-preflight/pr-preflight/cmd/pr-preflight	[no test files]
-ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.085s
+ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.084s
+ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.156s
 ```
 
-37 个用例（含子测试），全部离线：`testdata/` 里是 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求。
+54 个用例（含子测试），全部离线：`testdata/` 里是 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求。另有 17 个页面/接口用例在 `internal/ui`：`httptest` + 注入的 runner，不碰网络，覆盖正常返回、非法 repo/issue/base、runner 报错（502）、方法不对（405）、并发只跑一个（429）、`/api/health`、`go:embed` 里的表单与结果容器。
 
 ```
 testdata/
@@ -234,10 +264,17 @@ testdata/
 - 不检查 CODEOWNERS、DCO/sign-off、CLA、commit message 规范、issue 模板。
 - 私有仓库/无权限仓库只会落一条 `github-access` WARN，不会假装通过。
 
+**图形界面的边界**
+
+- `ui` 是长驻进程，不读启动目录的 `.preflight.yml`（否则结果会被“从哪儿启动”绑住）；`ignore` / `extra_block_phrases` 目前只在 CLI 生效。
+- 检查开始后不能取消，只能等它跑完（一次完整检查约 12–15 次 API 调用）。同一时刻只允许一个检查，并发提交会收到 429。
+- 「最近 10 次检查」只是浏览器 `localStorage`：换浏览器或清缓存就没了；记录里含仓库 README 片段，不建议在共享电脑上留。
+- 页面没有鉴权，`--host 0.0.0.0` 时同一网络的人都能用它消耗你的 GitHub 配额——页面会显示警告，但这只是提醒，不是访问控制。
+
 ## 代码结构
 
 ```
-cmd/pr-preflight/main.go        CLI、退出码、人类可读输出
+cmd/pr-preflight/main.go        CLI、退出码、人类可读输出、ui 子命令启动
 internal/preflight/
   types.go      Level/Result/Report + 规则表
   policy.go     政策短语扫描、模板解析、目标分支抽取
@@ -246,6 +283,9 @@ internal/preflight/
   activity.go   活跃度判定
   github.go     gh 子进程 / HTTP 回退
   run.go        编排、配置、排序、下一步建议
+internal/ui/
+  ui.go         HTTP 服务（/api/check、/api/health、静态页）、Report → 页面 JSON、浏览器启动
+  assets/       index.html / app.css / app.js，go:embed 进二进制
 ```
 
 `On` 的坑单独说明：`yaml.v3` 解码成 `map[string]any` 时会把裸 `on:` 解析成布尔 `true` 键，因此工作流解析直接走 `yaml.Node` 按原始键名取值。

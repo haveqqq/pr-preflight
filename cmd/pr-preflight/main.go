@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/pr-preflight/pr-preflight/internal/preflight"
+	"github.com/pr-preflight/pr-preflight/internal/ui"
 )
 
 const version = "v0.1.0"
@@ -29,6 +30,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCheck(args[1:], stdout, stderr)
 	case "rules":
 		return runRules(stdout)
+	case "ui":
+		return runUI(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return 0
@@ -47,6 +50,7 @@ func usage(w io.Writer) {
 用法:
   pr-preflight check <owner/repo> [--issue N] [--base BRANCH] [--json] [--config FILE]
   pr-preflight rules
+  pr-preflight ui [--port 8788] [--host 127.0.0.1] [--no-open]
   pr-preflight version
 
 退出码: 0 = PASS, 1 = WARN, 2 = BLOCK
@@ -54,12 +58,34 @@ func usage(w io.Writer) {
 示例:
   pr-preflight check farion1231/cc-switch --issue 42 --base main
   pr-preflight check zhukunpenglinyutong/desktop-cc-gui --json
+  pr-preflight ui                    # 本地网页 http://127.0.0.1:8788/
 
 配置: 当前目录的 .preflight.yml
   ignore: [ai-policy]
   extra_block_phrases: ["no unsolicited PRs"]
   base: v1.2.9
 `)
+}
+
+func runUI(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { usage(stderr) }
+	port := fs.Int("port", 8788, "监听端口")
+	host := fs.String("host", "127.0.0.1", "监听地址；0.0.0.0 会让同网络的其他人也能访问")
+	noOpen := fs.Bool("no-open", false, "不自动打开浏览器")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "错误: ui 不接受位置参数 %q\n", fs.Arg(0))
+		return 2
+	}
+	if err := ui.Serve(*host, *port, ui.Options{}, stdout, !*noOpen); err != nil {
+		fmt.Fprintf(stderr, "错误: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func runRules(w io.Writer) int {
