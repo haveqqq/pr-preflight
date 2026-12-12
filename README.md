@@ -60,23 +60,24 @@ PASS   CI 触发分支  main 会触发 3/3 个 pull_request 工作流：.github/
   3. 把上述段落逐条写进 PR 描述
 ```
 
-`--json` 输出结构化结果，字段稳定：
+`--json` 输出结构化结果，字段稳定（`skipped` 只在有 workflow 被分支过滤跳过时出现）：
 
 ```json
 {
-  "repo": "acme/widget",
-  "base": "main",
+  "repo": "zhukunpenglinyutong/desktop-cc-gui",
+  "base": "v1.2.9",
   "default_branch": "main",
-  "issue": 12,
   "verdict": "WARN",
   "exit_code": 1,
   "results": [
     {
-      "id": "issue-claimed",
-      "name": "issue 已被认领",
+      "id": "ci-branch",
+      "name": "CI 触发分支",
       "level": "WARN",
-      "message": "#12 已被 @bob 认领，先确认对方进度",
-      "evidence": [{ "file": "api:issues/#12", "text": "assignees: @bob" }]
+      "message": "v1.2.9 会触发 2/3 个 pull_request 工作流：…/frontend-invariants.yml, …/pr-target-branch.yml；被分支过滤跳过 1 个：…/windows-lib-tests.yml (branches: main)",
+      "evidence": [{ "file": ".github/workflows/windows-lib-tests.yml", "text": "branches: main" }],
+      "skipped": [".github/workflows/windows-lib-tests.yml"],
+      "suggestion": "被跳过的工作流不会在 PR 上产生 checks；若它含关键测试，换用会触发它的 base"
     }
   ],
   "next_steps": ["…"]
@@ -109,7 +110,7 @@ base: v1.2.9
 | `pr-template` | WARN | 找到模板时列出所有 markdown 标题作为必填段落，统计 checkbox 数（不阻塞） |
 | `base-branch` | BLOCK | 从 CONTRIBUTING/README 抽目标分支；与 base 不一致即 BLOCK；`vX.Y.Z` 这类占位符降级为 WARN |
 | `default-branch` | PASS | 仓库默认分支 |
-| `ci-branch` | WARN | 解析 `.github/workflows/*.y(a)ml` 的 `on.pull_request[.branches\|branches-ignore]`；base 不命中任何一个 → 「该分支不会触发远端 CI」 |
+| `ci-branch` | WARN | 解析 `.github/workflows/*.y(a)ml` 的 `on.pull_request[.branches\|branches-ignore]`，分别列出「会触发」与「被分支过滤跳过」的 workflow；**只要有 pull_request 工作流被 base 过滤掉就 WARN**（不只是全部跳过时），全部命中才 PASS |
 | `issue-is-pr` | BLOCK | `--issue N` 对应的对象带 `pull_request` 字段 |
 | `issue-closed` | BLOCK | issue `state == closed` |
 | `issue-claimed` | WARN | `assignee`/`assignees` 非空 |
@@ -147,16 +148,18 @@ PASS   维护者活跃度  近 30 天合并 388 个 PR，近 20 个关闭 PR 中
 ### 2. `zhukunpenglinyutong/desktop-cc-gui` — base 不是 main（WARN，exit 1）
 
 ```
+$ pr-preflight check zhukunpenglinyutong/desktop-cc-gui --base v1.2.9
 WARN   PR 模板  提交时必须包含以下段落：Base branch / Description / Testing
-WARN   目标分支  贡献文档要求目标分支是「vX.Y.Z」这类开发分支，而不是 main，分支名需人工确认
+WARN   目标分支  贡献文档要求目标分支是「vX.Y.Z」这类开发分支，而不是 v1.2.9，分支名需人工确认
        CONTRIBUTING.md:99  «Base branch**: the newest `vX.Y.Z` (see above).»
 PASS   默认分支  仓库默认分支 main
-PASS   CI 触发分支  main 会触发 3/3 个 pull_request 工作流：frontend-invariants.yml, pr-target-branch.yml, windows-lib-tests.yml
+WARN   CI 触发分支  v1.2.9 会触发 2/3 个 pull_request 工作流：frontend-invariants.yml, pr-target-branch.yml；被分支过滤跳过 1 个：windows-lib-tests.yml (branches: main)
+       .github/workflows/windows-lib-tests.yml  «branches: main»
 PASS   维护者活跃度  近 30 天合并 59 个 PR，近 20 个关闭 PR 中 18 个被合并，涉及 14 位作者
-结论: WARN  (0 阻塞 / 3 警告 / 3 通过)
+结论: WARN  (0 阻塞 / 4 警告 / 2 通过)
 ```
 
-工具说的是实情：默认分支是 `main`，但日常 PR 要提到最新的 `vX.Y.Z` 开发分支；仓库自己还有 `pr-target-branch.yml` 专门拦「把功能 PR 提到 main」。按默认 `--base main` 跑，3 个工作流都会触发，但会被那个检查打回——所以这里要人工确认分支名再 `--base`。
+这条是 `ci-branch` 规则的典型场景：默认分支是 `main`（跑 `--base main` 是 3/3 全命中），但日常 PR 要提到最新的 `vX.Y.Z` 开发分支，而唯一跑 Rust 测试的 `windows-lib-tests.yml` 只挂 `main`——它在 `v1.2.9` 上不会跑，PR 上看不到那组 checks。只报「有 2 个会跑」会让人误判成没问题，所以必须降 WARN 并点名被跳过的那一个。仓库自己还有 `pr-target-branch.yml` 专门拦「把功能 PR 提到 main」。
 
 ### 3. `t8y2/dbx` — `/claim` 流程（WARN，exit 1）
 
@@ -191,20 +194,21 @@ $ go test ./...
 ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.085s
 ```
 
-35 个用例（含子测试），全部离线：`testdata/` 里是 5 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求。
+37 个用例（含子测试），全部离线：`testdata/` 里是 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求。
 
 ```
 testdata/
   repo-forbidden/      CONTRIBUTING 明确拒收 PR
   repo-human-note/     PR 模板要求 Human Note
-  repo-ci-main/        CI 只挂 main
+  repo-ci-main/        CI 只挂 main（base=dev 全部跳过）
+  repo-ci-mixed/       一个只挂 main + 一个挂全部分支（base=dev 部分跳过）
   repo-clean/          on: [push, pull_request]，无模板
   repo-base-pin/       CONTRIBUTING 指定 base 为 stable
   issue_*.json         issue 固定 JSON
   config.yml           .preflight.yml 解析用例
 ```
 
-覆盖点：政策扫描（行号精确）、`do not open` 的 PR 语境守卫、模板段落/checkbox、workflow 的 branches / branches-ignore / 列表与映射两种写法、glob 匹配、base 不一致与占位符、issue 五种状态、config 的 ignore 生效。
+覆盖点：政策扫描（行号精确）、`do not open` 的 PR 语境守卫、模板段落/checkbox、workflow 的 branches / branches-ignore / 列表与映射两种写法、glob 匹配、base 不一致与占位符、issue 五种状态、config 的 ignore 生效、ci-branch 的三种结局（全命中 / 部分跳过 / 全跳过）及 JSON 里的 `skipped` 列表。
 
 ## 限制与已知边界
 

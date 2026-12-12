@@ -38,16 +38,15 @@ func (w *Workflow) Triggers(branch string) bool {
 	return true
 }
 
-// Describe renders the trigger filter for humans.
-func (w *Workflow) Describe() string {
-	switch {
-	case w.AllBranches:
-		return "所有分支"
-	case len(w.Branches) > 0:
-		return strings.Join(w.Branches, ", ")
-	default:
-		return "除 " + strings.Join(w.BranchesIgnore, ", ") + " 之外"
+// Filter renders the branch filter that decided the trigger, for humans.
+func (w *Workflow) Filter() string {
+	if len(w.Branches) > 0 {
+		return "branches: " + strings.Join(w.Branches, ", ")
 	}
+	if len(w.BranchesIgnore) > 0 {
+		return "branches-ignore: " + strings.Join(w.BranchesIgnore, ", ")
+	}
+	return "所有分支"
 }
 
 // ParseWorkflow extracts the pull_request trigger from a workflow file. It

@@ -28,12 +28,16 @@ type Evidence struct {
 }
 
 // Result is one rule outcome.
+//
+// Skipped carries the structured complement of a pass list: for ci-branch it is
+// the pull_request workflows the base branch does not trigger.
 type Result struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
 	Level      Level      `json:"level"`
 	Message    string     `json:"message"`
 	Evidence   []Evidence `json:"evidence,omitempty"`
+	Skipped    []string   `json:"skipped,omitempty"`
 	Suggestion string     `json:"suggestion,omitempty"`
 }
 

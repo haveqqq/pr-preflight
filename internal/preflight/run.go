@@ -213,24 +213,67 @@ func checkCI(f Fetcher, base string, access *[]string) []Result {
 		return []Result{r}
 	}
 
-	var hit, miss []string
+	var hit, miss []*Workflow
 	for _, w := range wfs {
 		if w.Triggers(base) {
-			hit = append(hit, w.File)
+			hit = append(hit, w)
 		} else {
-			miss = append(miss, w.File+" ("+w.Describe()+")")
+			miss = append(miss, w)
 		}
 	}
+
 	if len(hit) == 0 {
 		r := newResult("ci-branch", Warn,
-			"该分支不会触发远端 CI："+base+" 不在任何 pull_request 工作流的 branches 里 — "+strings.Join(miss, "; "))
+			fmt.Sprintf("该分支不会触发远端 CI：%s 被全部 %d 个 pull_request 工作流跳过 — %s",
+				base, len(wfs), describeWorkflows(miss)))
+		r.Skipped = workflowNames(miss)
+		r.Evidence = skippedEvidence(miss)
 		r.Suggestion = "换用会触发 CI 的 base，或接受 PR 上没有 checks"
 		return []Result{r}
 	}
+
+	// A skipped workflow still matters: the one CI job that actually tests the
+	// changed code may be exactly the one the base branch filters out.
+	if len(miss) > 0 {
+		r := newResult("ci-branch", Warn,
+			fmt.Sprintf("%s 会触发 %d/%d 个 pull_request 工作流：%s；被分支过滤跳过 %d 个：%s",
+				base, len(hit), len(wfs), strings.Join(workflowNames(hit), ", "),
+				len(miss), describeWorkflows(miss)))
+		r.Skipped = workflowNames(miss)
+		r.Evidence = skippedEvidence(miss)
+		r.Suggestion = "被跳过的工作流不会在 PR 上产生 checks；若它含关键测试，换用会触发它的 base"
+		return []Result{r}
+	}
+
 	r := newResult("ci-branch", Pass,
-		fmt.Sprintf("%s 会触发 %d/%d 个 pull_request 工作流：%s", base, len(hit), len(wfs), strings.Join(hit, ", ")),
-		Evidence{File: hit[0], Text: base + " 命中 " + strings.Join(hit, ", ")})
+		fmt.Sprintf("%s 会触发 %d/%d 个 pull_request 工作流：%s", base, len(hit), len(wfs), strings.Join(workflowNames(hit), ", ")),
+		Evidence{File: hit[0].File, Text: base + " 命中 " + strings.Join(workflowNames(hit), ", ")})
 	return []Result{r}
+}
+
+func workflowNames(ws []*Workflow) []string {
+	out := make([]string, 0, len(ws))
+	for _, w := range ws {
+		out = append(out, w.File)
+	}
+	return out
+}
+
+// describeWorkflows renders "file.yml (branches: main)" per workflow.
+func describeWorkflows(ws []*Workflow) string {
+	parts := make([]string, 0, len(ws))
+	for _, w := range ws {
+		parts = append(parts, w.File+" ("+w.Filter()+")")
+	}
+	return strings.Join(parts, "; ")
+}
+
+func skippedEvidence(ws []*Workflow) []Evidence {
+	ev := make([]Evidence, 0, len(ws))
+	for _, w := range ws {
+		ev = append(ev, Evidence{File: w.File, Text: w.Filter()})
+	}
+	return ev
 }
 
 // checkIssueRemote loads the issue, its comments and its timeline.

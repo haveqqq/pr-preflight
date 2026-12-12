@@ -96,6 +96,18 @@ func mustRun(t *testing.T, f Fetcher, opts Options) *Report {
 	return rep
 }
 
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func TestRunCleanRepo(t *testing.T) {
 	rep := mustRun(t, fixtureRepo("repo-clean"), Options{})
 	if rep.Verdict != Pass {
@@ -156,13 +168,60 @@ func TestRunCIBranchMiss(t *testing.T) {
 	if !strings.Contains(r.Message, "该分支不会触发远端 CI") {
 		t.Errorf("message = %q", r.Message)
 	}
-	if len(r.Evidence) != 0 || !strings.Contains(r.Message, "main") {
-		t.Errorf("evidence 应指出 branches 只有 main: %+v", r)
+	if r.Skipped[0] != ".github/workflows/ci.yml" {
+		t.Errorf("skipped = %v", r.Skipped)
+	}
+	if len(r.Evidence) != 1 || !strings.Contains(r.Evidence[0].Text, "main") {
+		t.Errorf("evidence 应指出 branches 只有 main: %+v", r.Evidence)
 	}
 
 	hit := mustRun(t, fixtureRepo("repo-ci-main"), Options{})
 	if r := findResult(hit.Results, "ci-branch"); r.Level != Pass {
 		t.Errorf("base=main 应为 PASS, got %+v", r)
+	}
+}
+
+// A base that triggers only part of the pull_request workflows is not a pass:
+// the skipped job may be the only one that actually tests the change.
+func TestRunCIMixedListsSkipped(t *testing.T) {
+	rep := mustRun(t, fixtureRepo("repo-ci-mixed"), Options{Base: "dev"})
+	r := findResult(rep.Results, "ci-branch")
+	if r == nil || r.Level != Warn {
+		t.Fatalf("ci-branch = %+v, want WARN", r)
+	}
+	if want := []string{".github/workflows/windows-lib-tests.yml"}; !sameStrings(r.Skipped, want) {
+		t.Errorf("skipped = %v, want %v", r.Skipped, want)
+	}
+	if !strings.Contains(r.Message, "dev 会触发 1/2") {
+		t.Errorf("message 未分别列出命中数: %q", r.Message)
+	}
+	if !strings.Contains(r.Message, "windows-lib-tests.yml (branches: main)") {
+		t.Errorf("message 未点名被跳过的工作流: %q", r.Message)
+	}
+	if strings.Contains(strings.SplitN(r.Message, "跳过", 2)[0], "windows-lib-tests.yml") {
+		t.Errorf("被跳过的工作流不应出现在“会触发”列表里: %q", r.Message)
+	}
+	if len(r.Evidence) != 1 || r.Evidence[0].File != ".github/workflows/windows-lib-tests.yml" {
+		t.Errorf("evidence = %+v", r.Evidence)
+	}
+	if len(rep.NextSteps) == 0 {
+		t.Error("应给出下一步建议")
+	}
+
+	all := mustRun(t, fixtureRepo("repo-ci-mixed"), Options{Base: "main"})
+	if r := findResult(all.Results, "ci-branch"); r.Level != Pass || len(r.Skipped) != 0 {
+		t.Errorf("base=main 应全命中并 PASS: %+v", r)
+	}
+}
+
+func TestReportJSONCarriesSkipped(t *testing.T) {
+	rep := mustRun(t, fixtureRepo("repo-ci-mixed"), Options{Base: "dev"})
+	b, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"skipped":[".github/workflows/windows-lib-tests.yml"]`) {
+		t.Errorf("JSON 未带 skipped 列表: %s", string(b))
 	}
 }
 
