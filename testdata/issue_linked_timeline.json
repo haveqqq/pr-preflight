@@ -1,0 +1,40 @@
+[
+  {
+    "event": "cross-referenced",
+    "actor": { "login": "bob" },
+    "source": {
+      "type": "issue",
+      "issue": {
+        "number": 41,
+        "title": "feat: plugin marketplace",
+        "state": "open",
+        "html_url": "https://github.com/acme/widget/pull/41",
+        "pull_request": {
+          "url": "https://api.github.com/repos/acme/widget/pulls/41",
+          "html_url": "https://github.com/acme/widget/pull/41"
+        }
+      }
+    }
+  },
+  {
+    "event": "cross-referenced",
+    "actor": { "login": "carol" },
+    "source": {
+      "type": "issue",
+      "issue": {
+        "number": 22,
+        "title": "old attempt",
+        "state": "closed",
+        "html_url": "https://github.com/acme/widget/pull/22",
+        "pull_request": {
+          "url": "https://api.github.com/repos/acme/widget/pulls/22",
+          "html_url": "https://github.com/acme/widget/pull/22"
+        }
+      }
+    }
+  },
+  {
+    "event": "labeled",
+    "actor": { "login": "maintainer" }
+  }
+]

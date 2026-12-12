@@ -1,0 +1,3 @@
+ignore: [policy-ai]
+extra_block_phrases: ["no unsolicited PRs"]
+base: v1.2.9

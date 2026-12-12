@@ -1,0 +1,9 @@
+{
+  "number": 55,
+  "title": "feat: already done",
+  "state": "closed",
+  "html_url": "https://github.com/acme/widget/issues/55",
+  "user": { "login": "alice" },
+  "assignees": [],
+  "pull_request": null
+}
