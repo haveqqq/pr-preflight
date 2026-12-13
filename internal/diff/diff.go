@@ -34,7 +34,16 @@ func DefaultConfig() Config {
 			"tests/**", "*_test.go",
 			"*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx",
 		},
-		SourcePatterns: []string{"src/**", "packages/*/src/**", "apps/*/src/**"},
+		// Source patterns are grouped by language family, so a project that does
+		// not use a src/ layout still gets diff-tests. *_test.go is classified as
+		// a test before sources are considered, so "*.go" never needs an
+		// explicit exclusion.
+		SourcePatterns: []string{
+			// Web / JS-TS layouts.
+			"src/**", "packages/*/src/**", "apps/*/src/**",
+			// Go layouts.
+			"*.go", "cmd/**", "internal/**", "pkg/**",
+		},
 		Generated: []string{
 			"target/**", "dist/**", "node_modules/**",
 			"*.exe", "*.dll", "*.so", "*.dylib", "__pycache__/**",

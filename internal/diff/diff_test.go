@@ -153,8 +153,11 @@ func TestCheckTests(t *testing.T) {
 		substr string
 	}{
 		{"source without test", []string{"src/app.ts"}, preflight.Warn, "没有测试改动"},
+		{"go source without test", []string{"internal/x.go"}, preflight.Warn, "没有测试改动"},
+		{"go root main.go without test", []string{"main.go"}, preflight.Warn, "没有测试改动"},
+		{"go root main.go with test", []string{"main.go", "main_test.go"}, preflight.Pass, "同步改了 1 个测试文件"},
 		{"source with test", []string{"src/app.ts", "tests/app.test.ts"}, preflight.Pass, "同步改了 1 个测试文件"},
-		{"go source with go test", []string{"internal/diff/git.go", "internal/diff/git_test.go"}, preflight.Pass, ""},
+		{"go source with go test", []string{"internal/diff/git.go", "internal/diff/git_test.go"}, preflight.Pass, "同步改了 1 个测试文件"},
 		{"docs only", []string{"README.md", "docs/guide.md"}, preflight.Pass, "没有源码文件"},
 		{"package source with spec", []string{"packages/core/src/a.ts", "packages/core/src/a.spec.ts"}, preflight.Pass, ""},
 	}
@@ -336,7 +339,7 @@ func TestLoadConfig(t *testing.T) {
 		if cfg.MaxFiles != 10 || cfg.MaxLines != 400 {
 			t.Errorf("默认阈值 = %d/%d，想要 10/400", cfg.MaxFiles, cfg.MaxLines)
 		}
-		if len(cfg.TestPatterns) != 6 || len(cfg.SourcePatterns) != 3 || len(cfg.Generated) != 8 || len(cfg.Locales) != 3 {
+		if len(cfg.TestPatterns) != 6 || len(cfg.SourcePatterns) != 7 || len(cfg.Generated) != 8 || len(cfg.Locales) != 3 {
 			t.Errorf("默认模式数量不对: %+v", cfg)
 		}
 	})

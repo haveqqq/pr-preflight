@@ -113,6 +113,24 @@ func TestAnalyzeRules(t *testing.T) {
 			exit: 0,
 		},
 		{
+			name:     "go source without test warns",
+			change:   map[string]string{"internal/x.go": "package internal\n"},
+			levels:   map[string]preflight.Level{"diff-tests": preflight.Warn},
+			exit:     1,
+			contains: "没有测试改动",
+			evidence: []string{"internal/x.go"},
+		},
+		{
+			name: "go source with test passes",
+			change: map[string]string{
+				"internal/x.go":      "package internal\n",
+				"internal/x_test.go": "package internal\n",
+			},
+			levels:   map[string]preflight.Level{"diff-tests": preflight.Pass},
+			exit:     0,
+			contains: "同步改了 1 个测试文件",
+		},
+		{
 			name:     "partial locale change blocks",
 			base:     map[string]string{"locales/en.yml": en, "locales/zh-CN.yml": zh},
 			change:   map[string]string{"locales/en.yml": "hello: hello\n"},
