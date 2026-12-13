@@ -121,21 +121,19 @@ The checked range is the committed `git merge-base <base> HEAD`..`HEAD`; uncommi
 
 ```sh
 $ pr-preflight diff --base master
-pr-preflight diff  pr-preflight-diff  base=master  merge-base=1d6acb7  7 个文件
+pr-preflight diff  pr-preflight-diff  base=master  merge-base=1d6acb7  9 个文件
 ----------------------------------------------------------------------------
-PASS   测试改动  改动里没有源码文件，无需测试改动
+PASS   测试改动  改动了 5 个源码文件，并同步改了 2 个测试文件
 PASS   i18n 同步  改动未命中 locale 目录（locales/*.yml、locales/*.yaml、src/i18n/locales/*.json）
 PASS   生成物  没有生成物/构建产物（已检查 target/**、dist/**、node_modules/**、*.exe、*.dll、*.so、*.dylib、__pycache__/**）
-WARN   改动规模  7 个文件、+1688/-2 行（共 1690 行），超过阈值：文件 10、行 400
+WARN   改动规模  9 个文件、+1947/-10 行（共 1957 行），超过阈值：文件 10、行 400
 ----------------------------------------------------------------------------
 结论: WARN  (0 阻塞 / 1 警告 / 3 通过)
 下一步建议:
   1. 拆成多个小 PR：单个 PR 控制在 10 个文件、400 行以内
 ```
 
-The rule messages are Chinese in the CLI today; the layout is what `check` prints too. That range does contain tests, but this repository uses a Go layout (`cmd/`, `internal/`) outside the default `sources: [src/**, packages/*/src/**, apps/*/src/**]`, so `diff-tests` reports no source files. Add `sources: ["internal/**", "cmd/**"]` to `.preflight.yml` to make it apply here.
-
-That output is a snapshot of commit `3a2b943`; the later documentation commits grow the file and line counts while the verdict stays the same (WARN from `diff-size`).
+The rule messages are Chinese in the CLI today; the layout is what `check` prints too. This range holds 5 source files and 2 test files, so `diff-tests` passes, and the only WARN comes from `diff-size` (1957 lines > 400). That output is a snapshot of commit `1107877`; the documentation commits that follow change the file and line counts, not the verdict.
 
 `--json` adds two fields to the `check` shape: `merge_base` and `files` (each `{path, status, added, deleted, binary?}` with `status` in `A/M/D/T`; binary files set `binary: true` and count 0 lines):
 
@@ -150,7 +148,7 @@ That output is a snapshot of commit `3a2b943`; the later documentation commits g
   "next_steps": [ "拆成多个小 PR：单个 PR 控制在 10 个文件、400 行以内" ],
   "merge_base": "1d6acb7",
   "files": [
-    { "path": "internal/diff/diff.go", "status": "A", "added": 249, "deleted": 0 },
+    { "path": "internal/diff/diff.go", "status": "A", "added": 258, "deleted": 0 },
     { "path": "cmd/pr-preflight/main.go", "status": "M", "added": 15, "deleted": 2 }
   ]
 }
@@ -160,7 +158,7 @@ That output is a snapshot of commit `3a2b943`; the later documentation commits g
 
 | ID | level | when it fires | output |
 | --- | --- | --- | --- |
-| `diff-tests` | WARN | source files matched the source patterns (default `src/**`, `packages/*/src/**`, `apps/*/src/**`) but no test file changed | the changed source files plus the expected test patterns |
+| `diff-tests` | WARN | changed files match the source patterns (defaults by language family — web/JS-TS: `src/**`, `packages/*/src/**`, `apps/*/src/**`; Go: `*.go`, `cmd/**`, `internal/**`, `pkg/**`) but no test file changed | the changed source files plus the expected test patterns |
 | `diff-i18n` | BLOCK | changed files match a locale pattern (default `locales/*.yml`, `locales/*.yaml`, `src/i18n/locales/*.json`) and not every existing language file in the same directory changed | the missing language files |
 | `diff-generated` | BLOCK | the range contains build output: `target/**`, `dist/**`, `node_modules/**`, `*.exe`, `*.dll`, `*.so`, `*.dylib`, `__pycache__/**` | the matching files |
 | `diff-size` | WARN | more than `max_files` files (default 10) or more than `max_lines` added+deleted lines (default 400) | actual numbers and thresholds |
@@ -177,7 +175,8 @@ diff:
   max_files: 10
   max_lines: 400
   test_patterns: ["tests/**", "*_test.go", "*.test.ts"]
-  sources: ["src/**", "packages/*/src/**", "apps/*/src/**"]
+  # defaults grouped by language family; other layouts (lib/, app/, services/…) need their own entry
+  sources: ["src/**", "packages/*/src/**", "apps/*/src/**", "*.go", "cmd/**", "internal/**", "pkg/**"]
   generated: ["target/**", "dist/**", "node_modules/**", "*.exe"]
   locales: ["locales/*.yml", "src/i18n/locales/*.json"]
 ```
@@ -186,6 +185,7 @@ A parse failure (bad YAML, negative threshold, explicit `--config` that does not
 
 ### Known boundaries
 
+- Default `sources` are grouped by language family: web/JS-TS gets `src/**`, `packages/*/src/**`, `apps/*/src/**`; Go gets `*.go`, `cmd/**`, `internal/**`, `pkg/**`. Layouts such as `lib/`, `app/` or `services/` are not covered and need an explicit `sources` entry; `*_test.go` is classified as a test before sources are considered, so `*.go` needs no exclusion.
 - Only the committed `merge-base..HEAD` range is checked; uncommitted changes, the index and `git stash` are ignored.
 - Rename detection is off: a rename counts as delete plus add, so `diff-size` skews high and a renamed generated file is still caught.
 - Globs support `*`, `**` and `?` only — no `[...]`, `{a,b}` or `!` negation; patterns are not anchored to the repository root, so `dist/**` also matches `packages/web/dist/...`. That is deliberate so `node_modules/**` and `__pycache__/**` catch nested directories. A trailing `/` means `/**`.
@@ -316,14 +316,14 @@ Verdict: BLOCK  (1 blocking / 3 warnings / 4 passed)
 ```sh
 $ go test ./...
 ?   	github.com/pr-preflight/pr-preflight/cmd/pr-preflight	[no test files]
-ok  	github.com/pr-preflight/pr-preflight/internal/diff	14.067s
-ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.107s
-ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.174s
+ok  	github.com/pr-preflight/pr-preflight/internal/diff	11.853s
+ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.082s
+ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.123s
 ```
 
-111 cases including subtests, all offline. `internal/preflight` uses the six fake repositories in `testdata/` plus fixed issue JSON (PR / claimed / closed / linked PR), and `Run` gets a directory-reading fake client through the `Fetcher` interface, so no request is made; `internal/ui` has 17 page/API cases: `httptest` with an injected runner, covering normal results, invalid repo/issue/base, runner failure (502), wrong method (405), concurrency limit (429), `/api/health`, and the embedded form/result containers.
+116 cases including subtests, all offline. `internal/preflight` uses the six fake repositories in `testdata/` plus fixed issue JSON (PR / claimed / closed / linked PR), and `Run` gets a directory-reading fake client through the `Fetcher` interface, so no request is made; `internal/ui` has 17 page/API cases: `httptest` with an injected runner, covering normal results, invalid repo/issue/base, runner failure (502), wrong method (405), concurrency limit (429), `/api/health`, and the embedded form/result containers.
 
-The 57 cases in `internal/diff` come in two layers: pure functions (numstat/name-status parsing including binary `-`, the glob matching table, locale set comparison, threshold boundaries, generated-file detection, config parsing and its errors) and integration cases that create branches and commits in throwaway git repositories (`TestAnalyzeRules` runs 12 scenarios covering PASS/WARN/BLOCK and exit codes for the four rules, plus base resolution order, the merge-base range, empty ranges, non-git directories, repositories without commits, bad configs and unrelated histories).
+The 62 cases in `internal/diff` come in two layers: pure functions (numstat/name-status parsing including binary `-`, the glob matching table, locale set comparison, threshold boundaries, generated-file detection, config parsing and its errors) and integration cases that create branches and commits in throwaway git repositories (`TestAnalyzeRules` runs 14 scenarios covering PASS/WARN/BLOCK and exit codes for the four rules, including a Go layout where changing `internal/x.go` alone must WARN and changing `internal/x_test.go` as well must pass, plus base resolution order, the merge-base range, empty ranges, non-git directories, repositories without commits, bad configs and unrelated histories).
 
 ```
 testdata/

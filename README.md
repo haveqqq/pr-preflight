@@ -121,23 +121,19 @@ base 解析顺序：`--base` → `.preflight.yml` 的 `diff.base` → `origin/HE
 
 ```sh
 $ pr-preflight diff --base master
-pr-preflight diff  pr-preflight-diff  base=master  merge-base=1d6acb7  7 个文件
+pr-preflight diff  pr-preflight-diff  base=master  merge-base=1d6acb7  9 个文件
 ----------------------------------------------------------------------------
-PASS   测试改动  改动里没有源码文件，无需测试改动
+PASS   测试改动  改动了 5 个源码文件，并同步改了 2 个测试文件
 PASS   i18n 同步  改动未命中 locale 目录（locales/*.yml、locales/*.yaml、src/i18n/locales/*.json）
 PASS   生成物  没有生成物/构建产物（已检查 target/**、dist/**、node_modules/**、*.exe、*.dll、*.so、*.dylib、__pycache__/**）
-WARN   改动规模  7 个文件、+1688/-2 行（共 1690 行），超过阈值：文件 10、行 400
+WARN   改动规模  9 个文件、+1947/-10 行（共 1957 行），超过阈值：文件 10、行 400
 ----------------------------------------------------------------------------
 结论: WARN  (0 阻塞 / 1 警告 / 3 通过)
 下一步建议:
   1. 拆成多个小 PR：单个 PR 控制在 10 个文件、400 行以内
 ```
 
-这次改动确实带了测试，但本仓库是 Go 布局（`cmd/`、`internal/`），不在默认的
-`sources: [src/**, packages/*/src/**, apps/*/src/**]` 里，所以 `diff-tests` 判「没有源码文件」。
-要让它对自己生效，在 `.preflight.yml` 里加 `sources: ["internal/**", "cmd/**"]`。
-
-上面是功能提交 `3a2b943` 的快照；随后补文档会让文件数和行数变大，结论不变（WARN，`diff-size`）。
+这次改动含 5 个源码文件和 2 个测试文件，所以 `diff-tests` PASS；唯一 WARN 来自 `diff-size`（1957 行 > 400）。上面是提交 `1107877` 的快照，随后补文档会让文件数和行数变化，结论不变。
 
 `--json` 在 `check` 的字段之外多两个：`merge_base` 和 `files`（每项 `{path, status, added, deleted, binary?}`，`status` 取 `A/M/D/T`，二进制文件 `binary: true` 且行数记 0）：
 
@@ -152,7 +148,7 @@ WARN   改动规模  7 个文件、+1688/-2 行（共 1690 行），超过阈值
   "next_steps": [ "拆成多个小 PR：单个 PR 控制在 10 个文件、400 行以内" ],
   "merge_base": "1d6acb7",
   "files": [
-    { "path": "internal/diff/diff.go", "status": "A", "added": 249, "deleted": 0 },
+    { "path": "internal/diff/diff.go", "status": "A", "added": 258, "deleted": 0 },
     { "path": "cmd/pr-preflight/main.go", "status": "M", "added": 15, "deleted": 2 }
   ]
 }
@@ -162,7 +158,7 @@ WARN   改动规模  7 个文件、+1688/-2 行（共 1690 行），超过阈值
 
 | ID | 级别 | 触发条件 | 输出 |
 | --- | --- | --- | --- |
-| `diff-tests` | WARN | 改动命中源码模式（默认 `src/**`、`packages/*/src/**`、`apps/*/src/**`），但没有任何测试文件改动 | 列改到的源码文件 + 期望的测试模式 |
+| `diff-tests` | WARN | 改动命中源码模式（默认按语言家族：Web/JS-TS `src/**`、`packages/*/src/**`、`apps/*/src/**`；Go `*.go`、`cmd/**`、`internal/**`、`pkg/**`），但没有任何测试文件改动 | 列改到的源码文件 + 期望的测试模式 |
 | `diff-i18n` | BLOCK | 改动命中 locale 模式（默认 `locales/*.yml`、`locales/*.yaml`、`src/i18n/locales/*.json`），同目录下已存在的语言文件没有全部改到 | 缺哪些语言文件 |
 | `diff-generated` | BLOCK | 改动包含生成物：`target/**`、`dist/**`、`node_modules/**`、`*.exe`、`*.dll`、`*.so`、`*.dylib`、`__pycache__/**` | 命中的文件列表 |
 | `diff-size` | WARN | 改动文件数 > `max_files`（默认 10）或新增+删除行数 > `max_lines`（默认 400） | 实际数字与阈值 |
@@ -179,7 +175,8 @@ diff:
   max_files: 10
   max_lines: 400
   test_patterns: ["tests/**", "*_test.go", "*.test.ts"]
-  sources: ["src/**", "packages/*/src/**", "apps/*/src/**"]
+  # 按语言家族给的默认值；其他布局（lib/、app/、services/…）需要自己补
+  sources: ["src/**", "packages/*/src/**", "apps/*/src/**", "*.go", "cmd/**", "internal/**", "pkg/**"]
   generated: ["target/**", "dist/**", "node_modules/**", "*.exe"]
   locales: ["locales/*.yml", "src/i18n/locales/*.json"]
 ```
@@ -188,6 +185,7 @@ diff:
 
 ### 已知边界
 
+- 默认 `sources` 按语言家族给：Web/JS-TS 用 `src/**`、`packages/*/src/**`、`apps/*/src/**`，Go 用 `*.go`、`cmd/**`、`internal/**`、`pkg/**`。`lib/`、`app/`、`services/` 这类布局不在默认值里，需要自己在 `sources` 里补；`*_test.go` 先按测试分类，所以 `*.go` 不用写排除。
 - 只看已提交的 `merge-base..HEAD`；未提交、暂存区、`git stash` 都不算。
 - 关闭了重命名检测：改名按「删除 + 新增」计，`diff-size` 会偏大，重命名的生成物也会被拦住。
 - glob 只支持 `*`、`**`、`?`，没有 `[...]`、`{a,b}`、`!` 取反；模式不锚定仓库根，`dist/**` 也会匹配 `packages/web/dist/...`——这是刻意的，`node_modules/**`、`__pycache__/**` 这类嵌套目录才不会漏。结尾写 `/` 视同 `/**`。
@@ -369,14 +367,14 @@ BLOCK  issue 实为 PR  #16911 是一个 PR 编号，不是 issue
 ```sh
 $ go test ./...
 ?   	github.com/pr-preflight/pr-preflight/cmd/pr-preflight	[no test files]
-ok  	github.com/pr-preflight/pr-preflight/internal/diff	14.067s
-ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.107s
-ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.174s
+ok  	github.com/pr-preflight/pr-preflight/internal/diff	11.853s
+ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.082s
+ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.123s
 ```
 
-111 个用例（含子测试），全部离线。`internal/preflight` 用 `testdata/` 里 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求；`internal/ui` 有 17 个页面/接口用例：`httptest` + 注入的 runner，不碰网络，覆盖正常返回、非法 repo/issue/base、runner 报错（502）、方法不对（405）、并发只跑一个（429）、`/api/health`、`go:embed` 里的表单与结果容器。
+116 个用例（含子测试），全部离线。`internal/preflight` 用 `testdata/` 里 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求；`internal/ui` 有 17 个页面/接口用例：`httptest` + 注入的 runner，不碰网络，覆盖正常返回、非法 repo/issue/base、runner 报错（502）、方法不对（405）、并发只跑一个（429）、`/api/health`、`go:embed` 里的表单与结果容器。
 
-`internal/diff` 的 57 个用例分两层：纯函数（numstat/name-status 解析含二进制 `-`、glob 匹配表、locale 集合比较、阈值边界、生成物识别、配置解析与错误）和在临时 git 仓库里造分支与提交的集成用例（`TestAnalyzeRules` 12 组场景覆盖四条规则的 PASS/WARN/BLOCK 与退出码，另有 base 解析顺序、merge-base 范围、无改动、非 git 目录、空仓库、坏配置、无共同历史）。
+`internal/diff` 的 62 个用例分两层：纯函数（numstat/name-status 解析含二进制 `-`、glob 匹配表、locale 集合比较、阈值边界、生成物识别、配置解析与错误）和在临时 git 仓库里造分支与提交的集成用例（`TestAnalyzeRules` 14 组场景覆盖四条规则的 PASS/WARN/BLOCK 与退出码，含 Go 布局下改 `internal/x.go` 不改测试必须 WARN、同时改 `x_test.go` 必须 PASS；另有 base 解析顺序、merge-base 范围、无改动、非 git 目录、空仓库、坏配置、无共同历史）。
 
 ```
 testdata/
