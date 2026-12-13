@@ -1,5 +1,7 @@
 # pr-preflight
 
+简体中文 | [English](README.en.md)
+
 在提交 PR **之前**，读一遍目标仓库的贡献规则：它到底收不收 PR、要不要 Human Note、base 分支会不会跑 CI、issue 是不是已经被别人认领。
 
 真实踩过的坑（工具就是为这些场景写的）：
