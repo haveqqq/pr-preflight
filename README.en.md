@@ -321,9 +321,9 @@ ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.107s
 ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.174s
 ```
 
-110 cases including subtests, all offline. `internal/preflight` uses the six fake repositories in `testdata/` plus fixed issue JSON (PR / claimed / closed / linked PR), and `Run` gets a directory-reading fake client through the `Fetcher` interface, so no request is made; `internal/ui` has 17 page/API cases: `httptest` with an injected runner, covering normal results, invalid repo/issue/base, runner failure (502), wrong method (405), concurrency limit (429), `/api/health`, and the embedded form/result containers.
+111 cases including subtests, all offline. `internal/preflight` uses the six fake repositories in `testdata/` plus fixed issue JSON (PR / claimed / closed / linked PR), and `Run` gets a directory-reading fake client through the `Fetcher` interface, so no request is made; `internal/ui` has 17 page/API cases: `httptest` with an injected runner, covering normal results, invalid repo/issue/base, runner failure (502), wrong method (405), concurrency limit (429), `/api/health`, and the embedded form/result containers.
 
-The 56 cases in `internal/diff` come in two layers: pure functions (numstat/name-status parsing including binary `-`, the glob matching table, locale set comparison, threshold boundaries, generated-file detection, config parsing and its errors) and integration cases that create branches and commits in throwaway git repositories (`TestAnalyzeRules` runs 12 scenarios covering PASS/WARN/BLOCK and exit codes for the four rules, plus base resolution order, the merge-base range, empty ranges, non-git directories, repositories without commits, bad configs and unrelated histories).
+The 57 cases in `internal/diff` come in two layers: pure functions (numstat/name-status parsing including binary `-`, the glob matching table, locale set comparison, threshold boundaries, generated-file detection, config parsing and its errors) and integration cases that create branches and commits in throwaway git repositories (`TestAnalyzeRules` runs 12 scenarios covering PASS/WARN/BLOCK and exit codes for the four rules, plus base resolution order, the merge-base range, empty ranges, non-git directories, repositories without commits, bad configs and unrelated histories).
 
 ```
 testdata/

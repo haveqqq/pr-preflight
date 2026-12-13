@@ -374,9 +374,9 @@ ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.107s
 ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.174s
 ```
 
-110 个用例（含子测试），全部离线。`internal/preflight` 用 `testdata/` 里 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求；`internal/ui` 有 17 个页面/接口用例：`httptest` + 注入的 runner，不碰网络，覆盖正常返回、非法 repo/issue/base、runner 报错（502）、方法不对（405）、并发只跑一个（429）、`/api/health`、`go:embed` 里的表单与结果容器。
+111 个用例（含子测试），全部离线。`internal/preflight` 用 `testdata/` 里 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求；`internal/ui` 有 17 个页面/接口用例：`httptest` + 注入的 runner，不碰网络，覆盖正常返回、非法 repo/issue/base、runner 报错（502）、方法不对（405）、并发只跑一个（429）、`/api/health`、`go:embed` 里的表单与结果容器。
 
-`internal/diff` 的 56 个用例分两层：纯函数（numstat/name-status 解析含二进制 `-`、glob 匹配表、locale 集合比较、阈值边界、生成物识别、配置解析与错误）和在临时 git 仓库里造分支与提交的集成用例（`TestAnalyzeRules` 12 组场景覆盖四条规则的 PASS/WARN/BLOCK 与退出码，另有 base 解析顺序、merge-base 范围、无改动、非 git 目录、空仓库、坏配置、无共同历史）。
+`internal/diff` 的 57 个用例分两层：纯函数（numstat/name-status 解析含二进制 `-`、glob 匹配表、locale 集合比较、阈值边界、生成物识别、配置解析与错误）和在临时 git 仓库里造分支与提交的集成用例（`TestAnalyzeRules` 12 组场景覆盖四条规则的 PASS/WARN/BLOCK 与退出码，另有 base 解析顺序、merge-base 范围、无改动、非 git 目录、空仓库、坏配置、无共同历史）。
 
 ```
 testdata/

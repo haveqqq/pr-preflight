@@ -383,6 +383,19 @@ func TestLoadConfig(t *testing.T) {
 		}
 	})
 
+	t.Run("blank pattern list keeps defaults", func(t *testing.T) {
+		if err := os.WriteFile(path, []byte("diff:\n  generated: [\"  \", \"\"]\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Generated) != 8 {
+			t.Errorf("全空白的模式列表应保留默认值，得到 %+v", cfg.Generated)
+		}
+	})
+
 	t.Run("bad yaml", func(t *testing.T) {
 		if err := os.WriteFile(path, []byte("diff: [oops\n"), 0o644); err != nil {
 			t.Fatal(err)

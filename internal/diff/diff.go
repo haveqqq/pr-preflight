@@ -86,20 +86,20 @@ func LoadConfig(path string) (Config, error) {
 		cfg.MaxLines = d.MaxLines
 	}
 	// An explicitly empty list is treated as "not configured" too: the checks
-	// need patterns to say anything useful.
-	if len(d.TestPatterns) > 0 {
-		cfg.TestPatterns = cleanPatterns(d.TestPatterns)
-	}
-	if len(d.SourcePatterns) > 0 {
-		cfg.SourcePatterns = cleanPatterns(d.SourcePatterns)
-	}
-	if len(d.Generated) > 0 {
-		cfg.Generated = cleanPatterns(d.Generated)
-	}
-	if len(d.Locales) > 0 {
-		cfg.Locales = cleanPatterns(d.Locales)
-	}
+	// need patterns to say anything useful, and a blank list must not silently
+	// turn off a BLOCK rule.
+	overridePatterns(&cfg.TestPatterns, d.TestPatterns)
+	overridePatterns(&cfg.SourcePatterns, d.SourcePatterns)
+	overridePatterns(&cfg.Generated, d.Generated)
+	overridePatterns(&cfg.Locales, d.Locales)
 	return cfg, nil
+}
+
+// overridePatterns replaces dst only when src holds at least one real pattern.
+func overridePatterns(dst *[]string, src []string) {
+	if cleaned := cleanPatterns(src); len(cleaned) > 0 {
+		*dst = cleaned
+	}
 }
 
 func cleanPatterns(in []string) []string {
