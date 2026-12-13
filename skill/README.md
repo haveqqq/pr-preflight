@@ -1,19 +1,38 @@
 # pr-preflight · Agent Skill
 
-给 Claude Code / Orca 等 agent 用的可安装版本：开 PR 前读一遍目标仓库的贡献规则。
-单文件 Node 脚本，零依赖，所有 GitHub 访问都走已登录的 `gh`。
+Installable Agent Skill for Claude Code, Orca and any other agent: read a
+repository's contribution rules *before* a pull request is opened. One Node file,
+zero dependencies, and every GitHub read goes through the already logged-in `gh`.
 
-与仓库根目录的 Go CLI 规则 id、结论分级、退出码一致；区别只有一条：这个版本不读
-`.preflight.yml`（见文末「与 Go CLI 的差异」）。
+Rule ids, severity levels, exit codes and the `--json` shape match the Go CLI in
+the repository root. The single difference: this version does not read
+`.preflight.yml` (see [Differences from the Go CLI](#differences-from-the-go-cli)).
+
+## 快速开始
+
+复制 `skill/` 到 agent 的技能目录（见下一节），或直接跑脚本：
+
+```sh
+node skill/scripts/preflight.mjs <owner/repo> [--issue N] [--base BRANCH] [--json]
+```
+
+先看最后两段：`结论: <VERDICT> (… 阻塞 / … 警告 / … 通过)` 和 `下一步建议`。每条
+WARN / BLOCK 都带证据——仓库内是 `文件:行号`，来自 API 的是 `api:issues/#42` 这类字段。
+
+- **PASS（退出码 0）**：没有需要处理的事项，可以开 PR。
+- **WARN（1）**：可以开，但每条 WARN 都要落实：补齐模板段落、自己写 Human Note、
+  先 `/claim` 或先讨论、接受某些 CI 不会跑。
+- **BLOCK（2）**：大概率被关掉或忽略，别开；把原因和证据回给用户。
+- 退出码 2 也可能是输入非法或 `gh` 失败，此时读 stderr 的 `错误: … / 提示: …`。
 
 ## 安装
 
-把整个 `skill/` 目录复制成 agent 的技能目录，`SKILL.md` 必须位于该目录根部。
+把整个 `skill/` 目录复制成技能目录，`SKILL.md` 必须位于该目录根部。
 
-### Claude Code
+### Claude Code — `~/.claude/skills/`
 
 ```sh
-# 全局（所有项目可用）
+# 全局：所有项目可用
 cp -r skill ~/.claude/skills/pr-preflight
 
 # 只给当前项目
@@ -26,48 +45,61 @@ Windows PowerShell：
 Copy-Item -Recurse skill "$env:USERPROFILE\.claude\skills\pr-preflight"
 ```
 
-重启会话后，说「给 owner/repo 提 PR 前先检查一下」即可触发；也可以直接让 agent
-读 `~/.claude/skills/pr-preflight/SKILL.md`。
+重启会话后，说「给 owner/repo 提 PR 前先检查一下」即可触发；也可以直接让 agent 读
+`~/.claude/skills/pr-preflight/SKILL.md`。
 
-### Orca
+### Orca — bot 的 `skills/` 目录
 
-Orca 的共享技能目录是 `~/.agents/skills/`（它自带的 code-review、firecrawl 等都在
-这里）：
+Orca 的 agent/bot 从共享技能目录 `~/.agents/skills/` 读取技能（它自带的 code-review、
+firecrawl 等都在这里）：
 
 ```sh
 cp -r skill ~/.agents/skills/pr-preflight
 orca skills installed | grep pr-preflight   # 确认已注册
 ```
 
-### 手动 / 任意 agent
+Windows 上目标目录是 `%USERPROFILE%\.agents\skills\pr-preflight`。
 
-不需要安装：把 `skill/` 放进 PATH 能到的地方，直接跑脚本，或让 agent 读
-`skill/SKILL.md` 按步骤执行。
+### 手动 — 不安装，直接跑
+
+把 `skill/` 放在任意路径，脚本本身不依赖自身位置：
 
 ```sh
-node /path/to/skill/scripts/preflight.mjs <owner/repo>
+node /path/to/skill/scripts/preflight.mjs <owner/repo> --json
 ```
 
-## 用法
+给 agent 用时让它读 `SKILL.md` 按步骤执行即可；脚本的 `--help` 也自带用法。
+
+## Requirements
+
+- Node 18 or newer (`node --version`). No `npm install`: the script imports only
+  `node:child_process` and `node:url`.
+- `gh` CLI installed and logged in: `gh auth status` shows the account, and that
+  account can read the target repository.
+- Network access to `api.github.com`.
+
+## Usage
 
 ```sh
 node scripts/preflight.mjs <owner/repo> [--issue N] [--base BRANCH] [--json]
 ```
 
-| 参数 | 说明 |
+| Flag | Meaning |
 | --- | --- |
-| `<owner/repo>` | 必填，目标仓库；格式不对直接报错 |
-| `--issue N` | 要跟进的 issue 编号；会被检查状态/认领/联动 PR |
-| `--base BRANCH` | PR 目标分支，默认取仓库默认分支 |
-| `--json` | 输出与 Go CLI `--json` 同构的结构化结果 |
+| `<owner/repo>` | required; a malformed value fails immediately |
+| `--issue N` | issue to follow up on; also checks state, assignment and linked PRs |
+| `--base BRANCH` | PR target branch; defaults to the repository default branch |
+| `--json` | structured output with the same fields as the Go CLI |
 
-| 退出码 | 含义 | agent 该做什么 |
+Exit codes:
+
+| Code | Meaning | What the agent should do |
 | --- | --- | --- |
-| 0 | PASS | 可以开 PR |
-| 1 | WARN | 可以开，但每条 WARN 都要处理（填模板段落、自己写 Human Note、先 `/claim`、接受部分 CI 不跑） |
-| 2 | BLOCK（或输入/网络错误） | 别开；把原因和证据回给用户 |
+| 0 | PASS | open the PR |
+| 1 | WARN | open it only after handling every WARN line |
+| 2 | BLOCK, or invalid input / gh failure | do not open; report reason and evidence |
 
-错误输出永远是 `错误: …` + 最多一行 `提示: …`，不打印堆栈：
+Errors are always one `错误: …` line plus at most one `提示: …` hint — never a stack trace:
 
 ```
 $ node scripts/preflight.mjs nope
@@ -80,28 +112,31 @@ $ node scripts/preflight.mjs a/b --issue abc
 错误: --issue 必须是正整数，例如 --issue 16830
 ```
 
-`gh` 未安装 / 未登录时会得到 `错误: 未找到 gh CLI` 或 `GitHub 拒绝了请求: …`，并附
-`提示: 安装 GitHub CLI … / 运行 gh auth login …`，退出码 2。
+If `gh` is missing or logged out you get `错误: 未找到 gh CLI` or
+`GitHub 拒绝了请求: …` followed by an actionable hint, and exit code 2.
 
-## 检查项
+## What it checks
 
-六条核心规则，id 与 Go CLI 相同；每条结果的 `evidence` 都是仓库内 `文件:行号` 或
-`api:…` 字段：
+Six core rules, with the same ids as the Go CLI. Every result carries evidence:
+`file:line` inside the repository, or an `api:…` field name.
 
-| id | 级别 | 判定 |
+| id | Level | Detection |
 | --- | --- | --- |
-| `policy-contribution` | BLOCK | `no pull requests` / `do not open` / `not accepting contributions` / `不接受 pr`（`do not open` 要求同行出现 PR 字样） |
+| `policy-contribution` | BLOCK | `no pull requests` / `do not open` / `not accepting contributions` / `不接受 pr` (`do not open` only counts when the same line mentions a PR) |
 | `policy-ai` | WARN | `ai-generated` / `llm` / `chatgpt` / `copilot` / `automated pr` / `ai 生成` / `不要用 AI` |
 | `policy-process` | WARN | `human note` / `本人说明` / `discuss first` / `open an issue first` / `/claim` / `先讨论` / `先提 issue` |
-| `pr-template` | WARN | 模板的 markdown 标题即必填段落；统计 checkbox 数；标出 Human Note / 本人说明 |
-| `base-branch` | BLOCK | 贡献文档钉的目标分支 ≠ `--base`；`vX.Y.Z` 占位符降 WARN |
-| `ci-branch` | WARN | 解析每个 workflow 的 `on.pull_request[.branches\|branches-ignore]`，点名被 base 跳过的 |
-| `issue-*` | BLOCK/WARN | `--issue` 是 PR / 已关闭 / 已认领 / 评论 `/claim` / 已有 open 联动 PR |
-| `maintainer-activity` | WARN | 近 30 天合并数；近 20 个关闭 PR 的合并比例 |
+| `pr-template` | WARN | markdown headings of the PR template = required sections; checkbox count; Human Note / 本人说明 marker |
+| `base-branch` | BLOCK | branch pinned by the docs ≠ `--base`; `vX.Y.Z` placeholders downgrade to WARN |
+| `ci-branch` | WARN | `on.pull_request[.branches\|branches-ignore]` of each workflow; names the workflows the base branch skips |
+| `issue-*` | BLOCK / WARN | `--issue` is a PR / closed / assigned / has a `/claim` comment / already has an open linked PR |
+| `maintainer-activity` | WARN | merged PRs in the last 30 days; merge ratio of the last 20 closed PRs |
 
-## 真实输出（gh 已登录，只读）
+## Sample output (real repositories, read-only)
 
-### 1. `owner/cc-switch` — 模板要求 Human Note（WARN，exit 1）
+The CLI's human output is Chinese (the project language); `--json` field names are
+stable and ASCII. All three runs below used the logged-in `gh`, read-only.
+
+### 1. `owner/cc-switch` — template requires a Human Note (WARN, exit 1)
 
 ```
 WARN   前置流程  存在前置流程要求（"open an issue first", "human note", "先讨论"），按顺序完成再提 PR
@@ -114,7 +149,7 @@ PASS   维护者活跃度  近 30 天合并 383 个 PR，近 20 个关闭 PR 中
 结论: WARN  (0 阻塞 / 3 警告 / 4 通过)
 ```
 
-### 2. `zhukunpenglinyutong/desktop-cc-gui --base v1.3.0` — CI 分支覆盖（WARN，exit 1）
+### 2. `zhukunpenglinyutong/desktop-cc-gui --base v1.3.0` — CI branch coverage (WARN, exit 1)
 
 ```
 WARN   目标分支  贡献文档要求目标分支是「vX.Y.Z」这类开发分支，而不是 v1.3.0，分支名需人工确认
@@ -124,10 +159,11 @@ WARN   CI 触发分支  v1.3.0 会触发 2/3 个 pull_request 工作流：.githu
 结论: WARN  (0 阻塞 / 4 警告 / 2 通过)
 ```
 
-唯一跑 Rust 测试的 `windows-lib-tests.yml` 只挂 `main`，在 `v1.3.0` 上不会跑——PR 上
-看不到那组 checks，所以这条必须降 WARN 并点名。
+`windows-lib-tests.yml` is the only workflow running the Rust tests, and it only
+triggers on `main` — so on `v1.3.0` those checks never appear on the PR. That is
+why a partially triggered CI is still a WARN.
 
-### 3. `t8y2/dbx --issue 16830` — issue 已被认领（WARN，exit 1）
+### 3. `t8y2/dbx --issue 16830` — issue already claimed (WARN, exit 1)
 
 ```
 WARN   前置流程  存在前置流程要求（"/claim"），按顺序完成再提 PR
@@ -139,10 +175,12 @@ WARN   评论中有人认领  #16830 的评论里有人表达了认领意向（/
 结论: WARN  (0 阻塞 / 5 警告 / 4 通过)
 ```
 
-注意第 1 条里 `policy-ai` 没有误报成 BLOCK：`desktop-cc-gui` 的 README 有
-`do not open a public issue`（安全渠道），被「同行必须出现 PR 字样」的守卫排除了。
+Note that run 2's README contains `do not open a public issue` (a security
+channel) and it is *not* reported as `policy-contribution` BLOCK: the phrase only
+counts when the same line mentions a PR.
 
-`--json` 的字段与 Go CLI 一致（`skipped` 只在有 workflow 被跳过时出现）：
+`--json` matches the Go CLI (note `skipped` appears only when a workflow is
+filtered out):
 
 ```json
 {
@@ -165,7 +203,7 @@ WARN   评论中有人认领  #16830 的评论里有人表达了认领意向（/
 }
 ```
 
-## 测试
+## Tests
 
 ```sh
 $ node --test skill/scripts/preflight.test.mjs
@@ -175,37 +213,46 @@ $ node --test skill/scripts/preflight.test.mjs
 ℹ fail 0
 ```
 
-不跑网络：`run()` 接收注入的 fetcher，`main()` 接收注入的 `exec`/`fetcher`，测试用固定
-JSON 与固定仓库文件喂进去。覆盖政策关键词与精确行号、`do not open` 的 PR 语境守卫、
-模板段落/Human Note/checkbox、workflow 的 branches 与 branches-ignore（行内列表、块列表、
-`on:` 标量/序列/带引号键）、glob（`*` 不跨 `/`）、issue 的 PR/关闭/认领/评论认领/联动 PR、
-排序与 verdict→退出码、`run` 端到端 JSON 结构与三种退出码、`--json` 可解析、非法输入
-与 gh 失败的提示路径。
+Nothing hits the network: `run()` takes an injected fetcher and `main()` takes an
+injected `exec`/`fetcher`, so the tests feed fixed repository files and fixed
+JSON. Covered: policy phrases with exact line numbers, the PR-context guard for
+`do not open`, template sections / Human Note / checkboxes, workflow `branches`
+and `branches-ignore` (inline lists, block lists, `on:` scalar / sequence / quoted
+key), globs (`*` does not cross `/`), issues (is-PR, closed, assigned, `/claim`
+comment, linked PR), ordering and verdict→exit-code, `run()` end to end with the
+JSON shape and all three exit codes, `--json` parseability, and the invalid-input
+and gh-failure hint paths.
 
-## 权限与只读保证
+## Permissions and read-only guarantee
 
-- 只用 `gh api --method GET`：仓库文件内容、issue、issue 评论、timeline、PR 搜索。
-- 不发写请求（无 POST/PATCH/PUT/DELETE）、不 `gh pr create`、不 clone、不改目标仓库。
-- 不读不存 token：直接复用 `gh` 自己的登录态；脚本里没有任何认证代码。
-- 只读用户账号本来就能读的东西。
+- Only `gh api --method GET`: repository file contents, issues, issue comments,
+  timeline, pull-request search.
+- No write requests (no POST/PATCH/PUT/DELETE), no `gh pr create`, no clone, no
+  change to the target repository.
+- No token is read, printed or stored: it reuses the `gh` login; the script has no
+  auth code of its own.
+- It can only see what the user's account can already see.
 
-## 与 Go CLI 的差异
+## Differences from the Go CLI
 
-| | Go CLI（仓库根目录） | 本 Skill |
+| | Go CLI (repository root) | This skill |
 | --- | --- | --- |
-| 运行时 | Go 1.22+，编译成二进制 | Node 18+，单文件直接跑 |
-| 依赖 | `gopkg.in/yaml.v3` | 无（workflow 的 `on:` 块用缩进解析器） |
-| 配置 | 读 `.preflight.yml`（`ignore` / `extra_block_phrases` / `base`） | 不读；需要屏蔽某条规则就忽略对应结果 |
-| 规则 id / 级别 / 退出码 / `--json` 字段 | 同左 | 一致 |
+| Runtime | Go 1.22+, compiled binary | Node 18+, single file |
+| Dependencies | `gopkg.in/yaml.v3` | none (the workflow `on:` block is parsed by an indentation reader) |
+| Config | reads `.preflight.yml` (`ignore` / `extra_block_phrases` / `base`) | not read; ignore the corresponding result instead |
+| Rule ids / levels / exit codes / `--json` fields | — | identical |
 
-## 已知边界
+## Known boundaries
 
-- 政策是整行子串匹配：README 里提到别的 AI 产品、或 `llm-*` 包名都会命中 `policy-ai`，
-  所以只给 WARN，证据行要人看。
-- workflow 只看 `on.pull_request` / `on.pull_request_target` 的分支维度，忽略 `paths`；
-  `on: {pull_request: …}` 这种 flow mapping 当作「未知过滤」= 全部触发，宁可不报跳过。
-- issue 评论与 timeline 只取第一页（`per_page=100`）。
-- 目标分支靠正则抽（`base branch: X`、`against the \`X\` branch`、带引号的 `v1.2.9`），
-  散文式写法的文档抽不到。
-- PR 模板的「必填段落」= 模板里所有 markdown 标题，不区分必填与可选。
-- 活跃度用 `search` API 的 `total_count`（上限 1000）。
+- Policy matching is per-line substring matching: a README mentioning another AI
+  product, or an `llm-*` package name, will hit `policy-ai` — hence WARN, with the
+  evidence line left for a human to judge.
+- Workflows are read only for `on.pull_request` / `on.pull_request_target` branch
+  filters; `paths` is ignored, and an `on: {pull_request: …}` flow mapping is
+  treated as "unknown filter" = triggers everywhere, so a skip is never invented.
+- Issue comments and timeline are the first page only (`per_page=100`).
+- The target branch is extracted by regex (`base branch: X`, ``against the `X` branch``,
+  a quoted `v1.2.9`); prose-only docs are not detected.
+- Template "required sections" = every markdown heading in the template, with no
+  distinction between required and optional.
+- Activity uses the `search` API `total_count` (capped at 1000).

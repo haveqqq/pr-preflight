@@ -97,3 +97,13 @@ Phrase scanning is per-line substring matching, so a README that merely mentions
 asking the user to change anything. Workflow parsing reads branch filters only
 (`paths` filters are ignored), and issue comments/timeline use the first page.
 See `README.md` in this directory for the full boundary list.
+
+### 中文备注
+
+- **触发条件**：准备对任何仓库（尤其是别人的仓库）开 PR 之前；要定 `--base`、要写 PR 描述、
+  要挑一个 issue 开工时。只读审阅、CI 排查、自己仓库的合并按钮不需要它。
+- **只读权限**：只用 `gh api --method GET` 读仓库文件、issue、评论、timeline 和 PR 搜索；
+  不发写请求、不 clone、不 `gh pr create`；不读不存 token，直接复用 `gh` 的登录态。
+- **依赖**：Node 18+（只用标准库，无需 `npm install`）+ 已登录的 `gh`（`gh auth status`
+  正常且能读目标仓库）+ 可访问 `api.github.com`。缺 `gh` 或未登录时只输出 `错误:` 和一行
+  `提示:`，退出码 2，不打印堆栈。
