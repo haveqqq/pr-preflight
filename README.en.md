@@ -135,6 +135,8 @@ WARN   改动规模  7 个文件、+1688/-2 行（共 1690 行），超过阈值
 
 The rule messages are Chinese in the CLI today; the layout is what `check` prints too. That range does contain tests, but this repository uses a Go layout (`cmd/`, `internal/`) outside the default `sources: [src/**, packages/*/src/**, apps/*/src/**]`, so `diff-tests` reports no source files. Add `sources: ["internal/**", "cmd/**"]` to `.preflight.yml` to make it apply here.
 
+That output is a snapshot of commit `3a2b943`; the later documentation commits grow the file and line counts while the verdict stays the same (WARN from `diff-size`).
+
 `--json` adds two fields to the `check` shape: `merge_base` and `files` (each `{path, status, added, deleted, binary?}` with `status` in `A/M/D/T`; binary files set `binary: true` and count 0 lines):
 
 ```json

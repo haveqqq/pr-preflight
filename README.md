@@ -137,6 +137,8 @@ WARN   改动规模  7 个文件、+1688/-2 行（共 1690 行），超过阈值
 `sources: [src/**, packages/*/src/**, apps/*/src/**]` 里，所以 `diff-tests` 判「没有源码文件」。
 要让它对自己生效，在 `.preflight.yml` 里加 `sources: ["internal/**", "cmd/**"]`。
 
+上面是功能提交 `3a2b943` 的快照；随后补文档会让文件数和行数变大，结论不变（WARN，`diff-size`）。
+
 `--json` 在 `check` 的字段之外多两个：`merge_base` 和 `files`（每项 `{path, status, added, deleted, binary?}`，`status` 取 `A/M/D/T`，二进制文件 `binary: true` 且行数记 0）：
 
 ```json
