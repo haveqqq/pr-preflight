@@ -31,6 +31,7 @@ GOPROXY=https://goproxy.cn,direct GOSUMDB=sum.golang.google.cn go build ./...
 
 ```sh
 pr-preflight check <owner/repo> [--issue N] [--base BRANCH] [--json] [--config FILE]
+pr-preflight diff [--base BRANCH] [--json] [--config FILE]   # 推送前检查自己分支的改动
 pr-preflight rules      # 列出内置规则
 pr-preflight ui [--port 8788] [--host 127.0.0.1] [--no-open]   # 本地网页
 pr-preflight version
@@ -100,6 +101,99 @@ base: v1.2.9
 ```
 
 注意 `ignore` 用的是本工具的规则 id（`policy-ai`、`pr-template`…），不是文档里的短语。
+
+## 推送前检查自己的改动（diff）
+
+`check` 回答「这个 PR 该不该提」，`diff` 回答「自己这串提交有没有踩到常见坑」。纯本地 git，只读，不发网络请求。
+
+```sh
+pr-preflight diff                          # base 按下面的顺序自动解析
+pr-preflight diff --base master            # 指定基准分支
+pr-preflight diff --base master --json     # 结构化输出
+pr-preflight diff --config .preflight.yml  # 指定配置文件
+```
+
+base 解析顺序：`--base` → `.preflight.yml` 的 `diff.base` → `origin/HEAD` → `main`。显式 `--base` 不存在直接报错；自动解析时缺失的候选会跳过，全都找不到才报错并列出试过的名字。
+
+检查范围是 `git merge-base <base> HEAD` 到 `HEAD` 的已提交改动，未提交/暂存区不看。退出码与 `check` 相同：0 PASS / 1 WARN / 2 BLOCK（参数、配置、git 错误也是 2）。
+
+### 示例（feat/diff 对比 master 的真实输出）
+
+```sh
+$ pr-preflight diff --base master
+pr-preflight diff  pr-preflight-diff  base=master  merge-base=1d6acb7  7 个文件
+----------------------------------------------------------------------------
+PASS   测试改动  改动里没有源码文件，无需测试改动
+PASS   i18n 同步  改动未命中 locale 目录（locales/*.yml、locales/*.yaml、src/i18n/locales/*.json）
+PASS   生成物  没有生成物/构建产物（已检查 target/**、dist/**、node_modules/**、*.exe、*.dll、*.so、*.dylib、__pycache__/**）
+WARN   改动规模  7 个文件、+1688/-2 行（共 1690 行），超过阈值：文件 10、行 400
+----------------------------------------------------------------------------
+结论: WARN  (0 阻塞 / 1 警告 / 3 通过)
+下一步建议:
+  1. 拆成多个小 PR：单个 PR 控制在 10 个文件、400 行以内
+```
+
+这次改动确实带了测试，但本仓库是 Go 布局（`cmd/`、`internal/`），不在默认的
+`sources: [src/**, packages/*/src/**, apps/*/src/**]` 里，所以 `diff-tests` 判「没有源码文件」。
+要让它对自己生效，在 `.preflight.yml` 里加 `sources: ["internal/**", "cmd/**"]`。
+
+`--json` 在 `check` 的字段之外多两个：`merge_base` 和 `files`（每项 `{path, status, added, deleted, binary?}`，`status` 取 `A/M/D/T`，二进制文件 `binary: true` 且行数记 0）：
+
+```json
+{
+  "repo": "pr-preflight-diff",
+  "base": "master",
+  "default_branch": "",
+  "verdict": "WARN",
+  "exit_code": 1,
+  "results": [ "…" ],
+  "next_steps": [ "拆成多个小 PR：单个 PR 控制在 10 个文件、400 行以内" ],
+  "merge_base": "1d6acb7",
+  "files": [
+    { "path": "internal/diff/diff.go", "status": "A", "added": 249, "deleted": 0 },
+    { "path": "cmd/pr-preflight/main.go", "status": "M", "added": 15, "deleted": 2 }
+  ]
+}
+```
+
+### 四条规则
+
+| ID | 级别 | 触发条件 | 输出 |
+| --- | --- | --- | --- |
+| `diff-tests` | WARN | 改动命中源码模式（默认 `src/**`、`packages/*/src/**`、`apps/*/src/**`），但没有任何测试文件改动 | 列改到的源码文件 + 期望的测试模式 |
+| `diff-i18n` | BLOCK | 改动命中 locale 模式（默认 `locales/*.yml`、`locales/*.yaml`、`src/i18n/locales/*.json`），同目录下已存在的语言文件没有全部改到 | 缺哪些语言文件 |
+| `diff-generated` | BLOCK | 改动包含生成物：`target/**`、`dist/**`、`node_modules/**`、`*.exe`、`*.dll`、`*.so`、`*.dylib`、`__pycache__/**` | 命中的文件列表 |
+| `diff-size` | WARN | 改动文件数 > `max_files`（默认 10）或新增+删除行数 > `max_lines`（默认 400） | 实际数字与阈值 |
+
+locale 目录里只有一个语言文件时不触发；只比较同一目录、同属 locale 模式的已存在文件。范围为空时出一条 PASS 提示，不跑四条规则。
+
+### 配置
+
+`diff` 读同一个 `.preflight.yml` 的 `diff:` 段，没写的字段用默认值：
+
+```yaml
+diff:
+  base: main                 # --base 优先级更高
+  max_files: 10
+  max_lines: 400
+  test_patterns: ["tests/**", "*_test.go", "*.test.ts"]
+  sources: ["src/**", "packages/*/src/**", "apps/*/src/**"]
+  generated: ["target/**", "dist/**", "node_modules/**", "*.exe"]
+  locales: ["locales/*.yml", "src/i18n/locales/*.json"]
+```
+
+解析失败（YAML 坏、阈值负数、显式 `--config` 不存在）直接报错退出 2，不会带着半套配置继续跑。
+
+### 已知边界
+
+- 只看已提交的 `merge-base..HEAD`；未提交、暂存区、`git stash` 都不算。
+- 关闭了重命名检测：改名按「删除 + 新增」计，`diff-size` 会偏大，重命名的生成物也会被拦住。
+- glob 只支持 `*`、`**`、`?`，没有 `[...]`、`{a,b}`、`!` 取反；模式不锚定仓库根，`dist/**` 也会匹配 `packages/web/dist/...`——这是刻意的，`node_modules/**`、`__pycache__/**` 这类嵌套目录才不会漏。结尾写 `/` 视同 `/**`。
+- 二进制文件统计不了行数，`diff-size` 只算文件数；`.png`/`.zip` 这类靠 `diff-generated` 显式拦截。
+- `diff-i18n` 只比较同目录下已存在的语言文件：新增一个语言（比如新加 `locales/ja.yml`）不会反过来要求改其他语言，除非同目录的旧文件有没改到的。
+- 文件名含制表符或引号时 git 会给路径加引号，v0 不解析（正常项目遇不到）。
+- 生成物规则只看路径模式，不读 `.gitignore`；被 ignore 的文件本来也不会进 diff。
+- `--json` 复用 `check` 的 `Report` 形状，`default_branch` 为空（本地检查没有远端默认分支的概念），额外字段见上。
 
 ## Agent Skill
 
@@ -273,11 +367,14 @@ BLOCK  issue 实为 PR  #16911 是一个 PR 编号，不是 issue
 ```sh
 $ go test ./...
 ?   	github.com/pr-preflight/pr-preflight/cmd/pr-preflight	[no test files]
-ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.084s
-ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.156s
+ok  	github.com/pr-preflight/pr-preflight/internal/diff	14.067s
+ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.107s
+ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.174s
 ```
 
-54 个用例（含子测试），全部离线：`testdata/` 里是 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求。另有 17 个页面/接口用例在 `internal/ui`：`httptest` + 注入的 runner，不碰网络，覆盖正常返回、非法 repo/issue/base、runner 报错（502）、方法不对（405）、并发只跑一个（429）、`/api/health`、`go:embed` 里的表单与结果容器。
+110 个用例（含子测试），全部离线。`internal/preflight` 用 `testdata/` 里 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求；`internal/ui` 有 17 个页面/接口用例：`httptest` + 注入的 runner，不碰网络，覆盖正常返回、非法 repo/issue/base、runner 报错（502）、方法不对（405）、并发只跑一个（429）、`/api/health`、`go:embed` 里的表单与结果容器。
+
+`internal/diff` 的 56 个用例分两层：纯函数（numstat/name-status 解析含二进制 `-`、glob 匹配表、locale 集合比较、阈值边界、生成物识别、配置解析与错误）和在临时 git 仓库里造分支与提交的集成用例（`TestAnalyzeRules` 12 组场景覆盖四条规则的 PASS/WARN/BLOCK 与退出码，另有 base 解析顺序、merge-base 范围、无改动、非 git 目录、空仓库、坏配置、无共同历史）。
 
 ```
 testdata/
@@ -327,7 +424,13 @@ testdata/
 ## 代码结构
 
 ```
-cmd/pr-preflight/main.go        CLI、退出码、人类可读输出、ui 子命令启动
+cmd/pr-preflight/
+  main.go       CLI、退出码、人类可读输出、ui 子命令启动
+  diff.go       diff 子命令：本地 git 检查
+internal/diff/
+  diff.go       配置、Analyze、四条规则的编排
+  git.go        git plumbing（merge-base / diff / ls-tree）+ numstat 与 name-status 解析
+  rules.go      glob 匹配与 diff-tests / diff-i18n / diff-generated / diff-size
 internal/preflight/
   types.go      Level/Result/Report + 规则表
   policy.go     政策短语扫描、模板解析、目标分支抽取

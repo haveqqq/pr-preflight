@@ -31,6 +31,7 @@ GOPROXY=https://goproxy.cn,direct GOSUMDB=sum.golang.google.cn go build ./...
 
 ```sh
 pr-preflight check <owner/repo> [--issue N] [--base BRANCH] [--json] [--config FILE]
+pr-preflight diff [--base BRANCH] [--json] [--config FILE]   # check your branch before pushing
 pr-preflight rules      # list the built-in rules
 pr-preflight ui [--port 8788] [--host 127.0.0.1] [--no-open]   # local web UI
 pr-preflight version
@@ -100,6 +101,97 @@ base: v1.2.9
 ```
 
 `ignore` uses this tool's rule ids (`policy-ai`, `pr-template`, …), not phrases from the documents.
+
+## Diff (check your own changes before pushing)
+
+`check` answers "should this PR exist"; `diff` answers "does this commit range hit the usual pitfalls". Local git only, read-only, no network requests.
+
+```sh
+pr-preflight diff                          # base resolved in the order below
+pr-preflight diff --base master            # explicit base branch
+pr-preflight diff --base master --json     # structured output
+pr-preflight diff --config .preflight.yml  # explicit config file
+```
+
+Base resolution order: `--base` → `diff.base` in `.preflight.yml` → `origin/HEAD` → `main`. An explicit `--base` that does not exist is an error; missing fallback candidates are skipped, and only when none exist does it fail and list what it tried.
+
+The checked range is the committed `git merge-base <base> HEAD`..`HEAD`; uncommitted and staged changes are not included. Exit codes match `check`: 0 PASS / 1 WARN / 2 BLOCK (argument, config and git errors also exit 2).
+
+### Example (real run of feat/diff against master)
+
+```sh
+$ pr-preflight diff --base master
+pr-preflight diff  pr-preflight-diff  base=master  merge-base=1d6acb7  7 个文件
+----------------------------------------------------------------------------
+PASS   测试改动  改动里没有源码文件，无需测试改动
+PASS   i18n 同步  改动未命中 locale 目录（locales/*.yml、locales/*.yaml、src/i18n/locales/*.json）
+PASS   生成物  没有生成物/构建产物（已检查 target/**、dist/**、node_modules/**、*.exe、*.dll、*.so、*.dylib、__pycache__/**）
+WARN   改动规模  7 个文件、+1688/-2 行（共 1690 行），超过阈值：文件 10、行 400
+----------------------------------------------------------------------------
+结论: WARN  (0 阻塞 / 1 警告 / 3 通过)
+下一步建议:
+  1. 拆成多个小 PR：单个 PR 控制在 10 个文件、400 行以内
+```
+
+The rule messages are Chinese in the CLI today; the layout is what `check` prints too. That range does contain tests, but this repository uses a Go layout (`cmd/`, `internal/`) outside the default `sources: [src/**, packages/*/src/**, apps/*/src/**]`, so `diff-tests` reports no source files. Add `sources: ["internal/**", "cmd/**"]` to `.preflight.yml` to make it apply here.
+
+`--json` adds two fields to the `check` shape: `merge_base` and `files` (each `{path, status, added, deleted, binary?}` with `status` in `A/M/D/T`; binary files set `binary: true` and count 0 lines):
+
+```json
+{
+  "repo": "pr-preflight-diff",
+  "base": "master",
+  "default_branch": "",
+  "verdict": "WARN",
+  "exit_code": 1,
+  "results": [ "…" ],
+  "next_steps": [ "拆成多个小 PR：单个 PR 控制在 10 个文件、400 行以内" ],
+  "merge_base": "1d6acb7",
+  "files": [
+    { "path": "internal/diff/diff.go", "status": "A", "added": 249, "deleted": 0 },
+    { "path": "cmd/pr-preflight/main.go", "status": "M", "added": 15, "deleted": 2 }
+  ]
+}
+```
+
+### The four rules
+
+| ID | level | when it fires | output |
+| --- | --- | --- | --- |
+| `diff-tests` | WARN | source files matched the source patterns (default `src/**`, `packages/*/src/**`, `apps/*/src/**`) but no test file changed | the changed source files plus the expected test patterns |
+| `diff-i18n` | BLOCK | changed files match a locale pattern (default `locales/*.yml`, `locales/*.yaml`, `src/i18n/locales/*.json`) and not every existing language file in the same directory changed | the missing language files |
+| `diff-generated` | BLOCK | the range contains build output: `target/**`, `dist/**`, `node_modules/**`, `*.exe`, `*.dll`, `*.so`, `*.dylib`, `__pycache__/**` | the matching files |
+| `diff-size` | WARN | more than `max_files` files (default 10) or more than `max_lines` added+deleted lines (default 400) | actual numbers and thresholds |
+
+A locale directory holding a single language file never fires; only existing files in the same directory and matching the locale patterns are compared. An empty range produces one PASS note instead of running the four rules.
+
+### Configuration
+
+`diff` reads the `diff:` section of the same `.preflight.yml`; anything omitted keeps its default:
+
+```yaml
+diff:
+  base: main                 # --base wins
+  max_files: 10
+  max_lines: 400
+  test_patterns: ["tests/**", "*_test.go", "*.test.ts"]
+  sources: ["src/**", "packages/*/src/**", "apps/*/src/**"]
+  generated: ["target/**", "dist/**", "node_modules/**", "*.exe"]
+  locales: ["locales/*.yml", "src/i18n/locales/*.json"]
+```
+
+A parse failure (bad YAML, negative threshold, explicit `--config` that does not exist) exits 2 instead of running on half a config.
+
+### Known boundaries
+
+- Only the committed `merge-base..HEAD` range is checked; uncommitted changes, the index and `git stash` are ignored.
+- Rename detection is off: a rename counts as delete plus add, so `diff-size` skews high and a renamed generated file is still caught.
+- Globs support `*`, `**` and `?` only — no `[...]`, `{a,b}` or `!` negation; patterns are not anchored to the repository root, so `dist/**` also matches `packages/web/dist/...`. That is deliberate so `node_modules/**` and `__pycache__/**` catch nested directories. A trailing `/` means `/**`.
+- Binaries have no line counts, so `diff-size` counts them as files only; `.png`/`.zip` payloads should be caught explicitly by `diff-generated`.
+- `diff-i18n` only compares existing language files in the same directory: adding a new language (say `locales/ja.yml`) does not force edits to the others, unless an older sibling was left untouched.
+- Paths containing tabs or quotes are quoted by git; v0 does not unquote them (rare in practice).
+- The generated rule is path-based and does not read `.gitignore`; ignored files never enter the diff anyway.
+- `--json` reuses the `check` `Report` shape, so `default_branch` is empty (a local check has no remote default branch); the extra fields are described above.
 
 ## Web UI
 
@@ -222,11 +314,14 @@ Verdict: BLOCK  (1 blocking / 3 warnings / 4 passed)
 ```sh
 $ go test ./...
 ?   	github.com/pr-preflight/pr-preflight/cmd/pr-preflight	[no test files]
-ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.084s
-ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.156s
+ok  	github.com/pr-preflight/pr-preflight/internal/diff	14.067s
+ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.107s
+ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.174s
 ```
 
-54 cases including subtests, all offline: `testdata/` holds six fake repositories plus fixed issue JSON (PR / claimed / closed / linked PR), and `Run` gets a directory-reading fake client through the `Fetcher` interface, so no request is made. Another 17 page/API cases live in `internal/ui`: `httptest` with an injected runner, covering normal results, invalid repo/issue/base, runner failure (502), wrong method (405), concurrency limit (429), `/api/health`, and the embedded form/result containers.
+110 cases including subtests, all offline. `internal/preflight` uses the six fake repositories in `testdata/` plus fixed issue JSON (PR / claimed / closed / linked PR), and `Run` gets a directory-reading fake client through the `Fetcher` interface, so no request is made; `internal/ui` has 17 page/API cases: `httptest` with an injected runner, covering normal results, invalid repo/issue/base, runner failure (502), wrong method (405), concurrency limit (429), `/api/health`, and the embedded form/result containers.
+
+The 56 cases in `internal/diff` come in two layers: pure functions (numstat/name-status parsing including binary `-`, the glob matching table, locale set comparison, threshold boundaries, generated-file detection, config parsing and its errors) and integration cases that create branches and commits in throwaway git repositories (`TestAnalyzeRules` runs 12 scenarios covering PASS/WARN/BLOCK and exit codes for the four rules, plus base resolution order, the merge-base range, empty ranges, non-git directories, repositories without commits, bad configs and unrelated histories).
 
 ```
 testdata/
@@ -276,7 +371,13 @@ Coverage: policy scanning (exact line numbers), the PR-context guard for `do not
 ## Code layout
 
 ```
-cmd/pr-preflight/main.go        CLI, exit codes, human output, ui subcommand
+cmd/pr-preflight/
+  main.go       CLI, exit codes, human output, ui subcommand
+  diff.go       diff subcommand: local git checks
+internal/diff/
+  diff.go       config, Analyze, orchestration of the four rules
+  git.go        git plumbing (merge-base / diff / ls-tree) + numstat and name-status parsing
+  rules.go      glob matching and diff-tests / diff-i18n / diff-generated / diff-size
 internal/preflight/
   types.go     Level/Result/Report + rule table
   policy.go    policy phrase scan, template parsing, target branch extraction
