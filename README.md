@@ -101,6 +101,57 @@ base: v1.2.9
 
 注意 `ignore` 用的是本工具的规则 id（`policy-ai`、`pr-template`…），不是文档里的短语。
 
+## Agent Skill
+
+`skill/` 是可安装的 Agent Skill：把它复制进 agent 的技能目录，准备提 PR 前让 agent 先跑
+一遍检查。它读目标仓库的 CONTRIBUTING / README / PR 模板 / workflow / issue，给出
+PASS / WARN / BLOCK 结论和 `文件:行号` 证据，回答「这个 PR 到底该不该提、base 选哪个、
+描述里必须有哪些段落、这个 issue 是不是已经有人在做」。
+
+**依赖**：Node 18+（只 import `node:child_process`、`node:url`，不需要 `npm install`）
+和**已登录的 `gh`**（`gh auth status` 能看到账号，且该账号能读目标仓库）。
+**只读**：全部请求都是 `gh api --method GET`，不发写请求、不 `gh pr create`、不 clone、
+不改目标仓库，也不读不存任何 token（直接用 `gh` 自己的登录态）。
+
+**与 Go CLI 的规则差异**：规则 id、级别、退出码（0/1/2）和 `--json` 字段完全一致，唯独
+不读 `.preflight.yml`——`ignore` / `extra_block_phrases` / `base` 只在 Go CLI 生效。
+
+```sh
+# Claude Code（全局；项目内用 .claude/skills/）
+cp -r skill ~/.claude/skills/pr-preflight
+# Orca（bot 读取的共享 skills 目录）
+cp -r skill ~/.agents/skills/pr-preflight
+# 不安装也能直接用
+node skill/scripts/preflight.mjs <owner/repo> [--issue N] [--base BRANCH] [--json]
+```
+
+退出码同样是 0 PASS / 1 WARN / 2 BLOCK（非法输入与 `gh` 未登录/网络失败也是 2，只打印
+`错误: …` 加一行 `提示: …`，不堆栈）。真实输出（`gh` 已登录，只读）：
+
+```
+$ node skill/scripts/preflight.mjs t8y2/dbx --issue 16830
+WARN   前置流程  存在前置流程要求（"/claim"），按顺序完成再提 PR
+       CONTRIBUTING.md:8  «2. Comment on the issue you want to work on so others do not duplicate the effort. Use `/claim` to claim it, …»
+WARN   issue 已被认领  #16830 已被 @Evvvvvvvan 认领，先确认对方进度
+       api:issues/#16830  «assignees: @Evvvvvvvan»
+WARN   评论中有人认领  #16830 的评论里有人表达了认领意向（/claim）
+       api:issues/#16830/comments:1  «@Evvvvvvvan: /claim»
+结论: WARN  (0 阻塞 / 5 警告 / 4 通过)
+```
+
+测试不需要网络（注入假 fetcher/exec）：
+
+```sh
+$ node --test skill/scripts/preflight.test.mjs
+ℹ tests 33
+ℹ pass 33
+ℹ fail 0
+```
+
+Skill 版与 Go CLI 的差异只有一条（不读 `.preflight.yml`），规则本身没动。安装细节、规则表、
+三个仓库的实测输出和已知边界见 [`skill/README.md`](skill/README.md)，给 agent 的操作说明在
+[`skill/SKILL.md`](skill/SKILL.md)。
+
 ## 图形界面
 
 ```sh
