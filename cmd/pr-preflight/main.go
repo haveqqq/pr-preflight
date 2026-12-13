@@ -28,6 +28,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "check":
 		return runCheck(args[1:], stdout, stderr)
+	case "diff":
+		return runDiff(args[1:], stdout, stderr)
 	case "rules":
 		return runRules(stdout)
 	case "ui":
@@ -49,6 +51,7 @@ func usage(w io.Writer) {
 
 用法:
   pr-preflight check <owner/repo> [--issue N] [--base BRANCH] [--json] [--config FILE]
+  pr-preflight diff [--base BRANCH] [--json] [--config FILE]
   pr-preflight rules
   pr-preflight ui [--port 8788] [--host 127.0.0.1] [--no-open]
   pr-preflight version
@@ -58,12 +61,17 @@ func usage(w io.Writer) {
 示例:
   pr-preflight check farion1231/cc-switch --issue 42 --base main
   pr-preflight check zhukunpenglinyutong/desktop-cc-gui --json
+  pr-preflight diff --base master          # 推送前看自己分支相对 master 的改动
   pr-preflight ui                    # 本地网页 http://127.0.0.1:8788/
 
 配置: 当前目录的 .preflight.yml
   ignore: [ai-policy]
   extra_block_phrases: ["no unsolicited PRs"]
   base: v1.2.9
+  diff:
+    base: main
+    max_files: 10
+    max_lines: 400
 `)
 }
 
@@ -154,15 +162,20 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		}
 		return report.ExitCode
 	}
-	printHuman(stdout, report)
+	printHuman(stdout, report, checkHeader(report))
 	return report.ExitCode
 }
 
-func printHuman(w io.Writer, r *preflight.Report) {
+// checkHeader is the remote-check headline: repo, base and default branch.
+func checkHeader(r *preflight.Report) string {
 	header := fmt.Sprintf("pr-preflight  %s  base=%s  default=%s", r.Repo, r.Base, r.DefaultBranch)
 	if r.Issue > 0 {
 		header += fmt.Sprintf("  issue=#%d", r.Issue)
 	}
+	return header
+}
+
+func printHuman(w io.Writer, r *preflight.Report, header string) {
 	fmt.Fprintln(w, header)
 	fmt.Fprintln(w, strings.Repeat("-", len([]rune(header))))
 
