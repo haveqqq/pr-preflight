@@ -2,8 +2,10 @@
   'use strict';
 
   const HISTORY_KEY = 'pr-preflight:history:v1';
+  const LANG_KEY = 'pr-preflight:lang:v1';
   const HISTORY_MAX = 10;
   const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+  const LANGS = ['zh', 'en'];
 
   const $ = (id) => document.getElementById(id);
   const el = {
@@ -38,13 +40,108 @@
     historyClose: $('history-close'),
     warnBanner: $('warn-banner'),
     warnDetail: $('warn-detail'),
+    langToggle: $('lang-toggle'),
   };
 
   let current = null;
   let busy = false;
   let tickTimer = null;
   let tickStart = 0;
-  let progressLabel = '';
+  let progressRepo = '';
+  let lastError = '';
+  let noteRender = null;
+  let exposedHost = '';
+  let dict = null;
+  let lang = 'zh';
+
+  /* ---------- i18n ---------- */
+
+  // lookup returns the copy for the active language, or null when the table
+  // has not loaded (markup keeps its Chinese text in that case).
+  function lookup(key) {
+    if (!dict || !dict[lang]) return null;
+    return Object.prototype.hasOwnProperty.call(dict[lang], key) ? dict[lang][key] : null;
+  }
+
+  function t(key) {
+    const s = lookup(key);
+    return s == null ? key : s;
+  }
+
+  // fill replaces {name} placeholders with vars.
+  function fill(template, vars) {
+    return String(template).replace(/\{(\w+)\}/g, (m, name) => (
+      vars && Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m
+    ));
+  }
+
+  function tr(key, vars) {
+    return fill(t(key), vars);
+  }
+
+  // detectLang: the saved choice wins, otherwise Chinese browsers get Chinese
+  // and everything else English.
+  function detectLang() {
+    try {
+      const saved = localStorage.getItem(LANG_KEY);
+      if (LANGS.includes(saved)) return saved;
+    } catch {
+      // storage blocked: fall back to the browser language
+    }
+    const list = navigator.languages && navigator.languages.length
+      ? navigator.languages
+      : [navigator.language || ''];
+    return /^zh/i.test(String(list[0] || '')) ? 'zh' : 'en';
+  }
+
+  function setLang(next) {
+    lang = next;
+    try {
+      localStorage.setItem(LANG_KEY, next);
+    } catch {
+      // private mode: the choice just will not survive a reload
+    }
+    paint();
+  }
+
+  // paint re-applies the copy table to markup and to everything already on
+  // screen, so switching language never needs a reload or a re-check.
+  function paint() {
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+
+    for (const node of document.querySelectorAll('[data-i18n]')) {
+      const text = lookup(node.dataset.i18n);
+      if (text != null) node.textContent = text;
+    }
+    for (const attr of ['title', 'placeholder', 'aria-label']) {
+      const selector = `[data-i18n-${attr}]`;
+      for (const node of document.querySelectorAll(selector)) {
+        const text = lookup(node.getAttribute(`data-i18n-${attr}`));
+        if (text != null) node.setAttribute(attr, text);
+      }
+    }
+
+    if (current) paintReport(current);
+    if (lastError) {
+      el.errorMessage.textContent = lastError;
+      el.errorHint.textContent = hintFor(lastError);
+    }
+    if (progressRepo) tick();
+    if (exposedHost) el.warnDetail.textContent = tr('warn.detail', { host: exposedHost });
+    el.actionNote.textContent = noteRender ? noteRender() : '';
+    renderHistory();
+  }
+
+  async function loadStrings() {
+    try {
+      const res = await fetch('/i18n.json');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && typeof data === 'object') dict = data;
+    } catch {
+      // keep the Chinese markup as the fallback
+    }
+  }
 
   /* ---------- form ---------- */
 
@@ -66,11 +163,11 @@
     clearFieldError();
     const repo = el.repo.value.trim();
     if (!repo) {
-      setFieldError('仓库不能为空，格式 owner/repo');
+      setFieldError(t('form.repoRequired'));
       return null;
     }
     if (!REPO_RE.test(repo) || repo.split('/').some((seg) => seg === '.' || seg === '..')) {
-      setFieldError('仓库必须是 owner/repo 形式，只含字母、数字、- _ .');
+      setFieldError(t('form.repoInvalid'));
       return null;
     }
     let issue = 0;
@@ -78,7 +175,7 @@
     if (rawIssue) {
       issue = Number(rawIssue);
       if (!Number.isInteger(issue) || issue < 1) {
-        setFieldError('Issue 必须是正整数', el.issue);
+        setFieldError(t('form.issueInvalid'), el.issue);
         return null;
       }
     }
@@ -118,7 +215,7 @@
         return;
       }
       if (!data || typeof data !== 'object' || !Array.isArray(data.results)) {
-        showError('服务返回了无法解析的响应：' + text.slice(0, 300));
+        showError(tr('progress.parseError', { body: text.slice(0, 300) }));
         return;
       }
       renderReport(data);
@@ -135,7 +232,7 @@
   /* ---------- progress ---------- */
 
   function startProgress(repo) {
-    progressLabel = '正在检查 ' + repo + '…';
+    progressRepo = repo;
     tickStart = Date.now();
     el.progress.hidden = false;
     tick();
@@ -144,33 +241,32 @@
 
   function tick() {
     const secs = Math.round((Date.now() - tickStart) / 1000);
-    el.progressText.textContent = secs >= 3 ? `${progressLabel}  已用 ${secs}s` : progressLabel;
+    const label = tr('progress.running', { repo: progressRepo });
+    el.progressText.textContent = secs >= 3 ? tr('progress.line', { label, secs }) : label;
   }
 
   function stopProgress() {
     if (tickTimer) clearInterval(tickTimer);
     tickTimer = null;
+    progressRepo = '';
     el.progress.hidden = true;
   }
 
   /* ---------- errors ---------- */
 
-  const HINTS = [
-    [/未找到 gh CLI/i, '没有 gh CLI：安装 gh 并运行 gh auth login，或设置 GITHUB_TOKEN / GH_TOKEN 后重启服务。'],
-    [/not logged in|gh auth login|authentication|bad credentials|HTTP 401/i, '看起来 gh 未登录：在终端运行 gh auth login，或设置 GITHUB_TOKEN 后重启服务。'],
-    [/HTTP 40[34]|not found|404/i, '仓库不存在、名字写错了，或当前账号没有访问权限（私有仓库）。'],
-    [/已有检查在运行|429/i, '等上一个检查跑完再提交。'],
-    [/failed to fetch|networkerror|network error/i, '连不上后端：确认 pr-preflight ui 进程还在运行。'],
-  ];
-
   function hintFor(message) {
-    for (const [pattern, hint] of HINTS) {
-      if (pattern.test(message)) return hint;
+    if (/未找到 gh CLI/i.test(message)) return t('hint.noGh');
+    if (/not logged in|gh auth login|authentication|bad credentials|HTTP 401/i.test(message)) {
+      return t('hint.notLoggedIn');
     }
-    return '把消息里的 gh 命令复制到终端手动跑一次，能区分是登录态、网络还是仓库权限问题。';
+    if (/HTTP 40[34]|not found|404/i.test(message)) return t('hint.notFound');
+    if (/已有检查在运行|429/i.test(message)) return t('hint.busy');
+    if (/failed to fetch|networkerror|network error/i.test(message)) return t('hint.network');
+    return t('hint.generic');
   }
 
   function showError(message) {
+    lastError = message;
     el.errorMessage.textContent = message;
     el.errorHint.textContent = hintFor(message);
     el.errorBox.hidden = false;
@@ -179,6 +275,7 @@
   }
 
   function hideError() {
+    lastError = '';
     el.errorBox.hidden = true;
     el.errorMessage.textContent = '';
     el.errorHint.textContent = '';
@@ -186,23 +283,40 @@
 
   /* ---------- report ---------- */
 
-  function renderReport(report) {
+  function levelLabel(raw) {
+    switch (String(raw || '').toUpperCase()) {
+      case 'PASS': return t('level.pass');
+      case 'WARN': return t('level.warn');
+      case 'BLOCK': return t('level.block');
+      default: return raw || '—';
+    }
+  }
+
+  function renderReport(report, scroll = true) {
     current = report;
+    paintReport(report);
+    el.results.hidden = false;
+    if (scroll) el.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // paintReport fills an already visible result area from state; it never
+  // toggles visibility so a language switch does not move the page.
+  function paintReport(report) {
     const level = String(report.verdict || 'PASS').toLowerCase();
     el.verdict.className = 'verdict verdict-' + level;
     el.verdictLevel.className = 'badge ' + level;
-    el.verdictLevel.textContent = report.verdict || '—';
+    el.verdictLevel.textContent = report.verdict ? levelLabel(report.verdict) : '—';
 
     const bits = [report.repo];
     if (report.issue) bits.push('issue #' + report.issue);
     bits.push('base ' + report.base);
     if (report.default_branch && report.default_branch !== report.base) {
-      bits.push('默认 ' + report.default_branch);
+      bits.push(tr('verdict.defaultBranch', { branch: report.default_branch }));
     }
     el.verdictRepo.textContent = bits.join('  ·  ');
 
     const counts = report.counts || { block: 0, warn: 0, pass: 0 };
-    el.verdictCounts.textContent = `${counts.block} 阻塞 · ${counts.warn} 警告 · ${counts.pass} 通过`;
+    el.verdictCounts.textContent = tr('verdict.counts', counts);
 
     el.cards.replaceChildren(...(report.results || []).map(cardFor));
     el.nextSteps.replaceChildren(...(report.suggestions || []).map((step) => {
@@ -212,10 +326,7 @@
     }));
 
     el.openRepo.href = 'https://github.com/' + report.repo;
-    el.openRepo.textContent = '打开 ' + report.repo;
-
-    el.results.hidden = false;
-    el.results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.openRepo.textContent = tr('verdict.openRepo', { repo: report.repo });
   }
 
   function cardFor(res) {
@@ -227,7 +338,7 @@
     head.className = 'result-head';
     const badge = document.createElement('span');
     badge.className = 'badge ' + level;
-    badge.textContent = res.level || '—';
+    badge.textContent = levelLabel(res.level);
     const title = document.createElement('h3');
     title.textContent = res.name || res.id;
     const id = document.createElement('span');
@@ -263,7 +374,7 @@
     if (Array.isArray(res.skipped) && res.skipped.length) {
       const p = document.createElement('p');
       p.className = 'skipped';
-      p.textContent = '被跳过的工作流：';
+      p.textContent = t('card.skipped');
       for (const name of res.skipped) {
         const code = document.createElement('code');
         code.textContent = name;
@@ -275,7 +386,7 @@
     if (res.suggestion) {
       const p = document.createElement('p');
       p.className = 'suggestion';
-      p.textContent = '建议：' + res.suggestion;
+      p.textContent = tr('card.suggestion', { text: res.suggestion });
       card.append(p);
     }
 
@@ -314,6 +425,13 @@
     }
   }
 
+  // setNote records how to render the action note, so a language switch can
+  // rebuild it instead of leaving stale copy on screen.
+  function setNote(render) {
+    noteRender = render;
+    el.actionNote.textContent = render ? render() : '';
+  }
+
   function exportJSON() {
     if (!current) return;
     const name = 'pr-preflight-' + current.repo.replace('/', '-') + '.json';
@@ -326,14 +444,14 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    el.actionNote.textContent = '已导出 ' + name;
+    setNote(() => tr('note.exported', { name }));
   }
 
   async function copyCommand() {
     if (!current) return;
     const cmd = cliCommand(current);
     const ok = await copyText(cmd);
-    el.actionNote.textContent = ok ? '已复制：' + cmd : '复制失败，手动执行：' + cmd;
+    setNote(() => (ok ? tr('note.copied', { cmd }) : tr('note.copyFailed', { cmd })));
   }
 
   /* ---------- history ---------- */
@@ -392,7 +510,7 @@
     const badge = document.createElement('span');
     const level = String(item.verdict || '').toLowerCase();
     badge.className = 'badge ' + level;
-    badge.textContent = item.verdict || '—';
+    badge.textContent = levelLabel(item.verdict);
 
     const meta = document.createElement('span');
     meta.className = 'history-meta';
@@ -411,16 +529,16 @@
     el.base.value = item.base || '';
     clearFieldError();
     hideError();
-    el.actionNote.textContent = '';
+    setNote(null);
     renderReport(item.report);
   }
 
   function formatAgo(ts) {
     if (!ts) return '';
     const diff = Date.now() - ts;
-    if (diff < 60e3) return '刚刚';
-    if (diff < 3600e3) return Math.floor(diff / 60e3) + ' 分钟前';
-    if (diff < 86400e3) return Math.floor(diff / 3600e3) + ' 小时前';
+    if (diff < 60e3) return t('time.justNow');
+    if (diff < 3600e3) return tr('time.minutesAgo', { n: Math.floor(diff / 60e3) });
+    if (diff < 86400e3) return tr('time.hoursAgo', { n: Math.floor(diff / 3600e3) });
     const d = new Date(ts);
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -449,9 +567,8 @@
       if (!res.ok) return;
       const data = await res.json();
       if (data && data.exposed) {
-        el.warnDetail.textContent =
-          `当前地址 ${location.host}：同一网络内任何人都能打开本页并触发检查，会消耗你的 GitHub API 配额。` +
-          '检查是只读的，不会改仓库；仅在你信任当前网络时使用。';
+        exposedHost = location.host;
+        el.warnDetail.textContent = tr('warn.detail', { host: exposedHost });
         el.warnBanner.hidden = false;
       }
     } catch {
@@ -467,6 +584,7 @@
   el.historyToggle.addEventListener('click', () => toggleHistory());
   el.historyClose.addEventListener('click', () => toggleHistory(false));
   el.historyClear.addEventListener('click', clearHistory);
+  el.langToggle.addEventListener('click', () => setLang(lang === 'zh' ? 'en' : 'zh'));
 
   for (const chip of document.querySelectorAll('.chip[data-repo]')) {
     chip.addEventListener('click', () => {
@@ -476,6 +594,11 @@
     });
   }
 
-  renderHistory();
-  checkHealth();
+  (async () => {
+    lang = detectLang();
+    paint();
+    await loadStrings();
+    paint();
+    await checkHealth();
+  })();
 })();

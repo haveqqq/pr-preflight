@@ -114,6 +114,19 @@ pre {
   font-size: 14px;
 }
 
+.top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+#lang-toggle {
+  min-width: 58px;
+  font-weight: 600;
+}
+
 /* cards + form */
 .card {
   background: var(--panel);

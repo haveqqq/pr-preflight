@@ -3,44 +3,52 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>pr-preflight — 提 PR 前先检查</title>
+  <title data-i18n="app.title">pr-preflight — 提 PR 前先检查</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
   <div id="warn-banner" class="banner" hidden>
-    <strong>警告：本实例监听在非本机地址</strong>
+    <strong data-i18n="warn.title">警告：本实例监听在非本机地址</strong>
     <span id="warn-detail"></span>
   </div>
 
   <header class="top">
     <div class="brand">
       <h1>pr-preflight</h1>
-      <p class="muted">提交 PR 前，先读一遍目标仓库的贡献规则。</p>
+      <p class="muted" data-i18n="header.subtitle">提交 PR 前，先读一遍目标仓库的贡献规则。</p>
     </div>
-    <button id="history-toggle" class="ghost" type="button" aria-expanded="false" aria-controls="history">
-      最近检查 <span id="history-count" class="pill">0</span>
-    </button>
+    <div class="top-actions">
+      <button id="lang-toggle" class="ghost" type="button" data-i18n="lang.switchTo"
+        data-i18n-title="lang.title" data-i18n-aria-label="lang.aria">EN</button>
+      <button id="history-toggle" class="ghost" type="button" aria-expanded="false" aria-controls="history"
+        data-i18n-title="history.toggleTitle">
+        <span data-i18n="history.toggle">最近检查</span> <span id="history-count" class="pill">0</span>
+      </button>
+    </div>
   </header>
 
   <main>
     <form id="check-form" class="card form" autocomplete="off" novalidate>
       <div class="field repo-field">
-        <label for="repo">仓库 <span class="req">必填</span></label>
-        <input id="repo" name="repo" type="text" placeholder="owner/repo" spellcheck="false" required>
+        <label for="repo"><span data-i18n="form.repo">仓库</span> <span class="req" data-i18n="form.required">必填</span></label>
+        <input id="repo" name="repo" type="text" placeholder="owner/repo" spellcheck="false" required
+          data-i18n-placeholder="form.repoTitle" data-i18n-title="form.repoTitle">
         <p id="repo-error" class="field-error" hidden></p>
       </div>
       <div class="field narrow">
-        <label for="issue">Issue（可选）</label>
-        <input id="issue" name="issue" type="number" min="1" step="1" placeholder="42">
+        <label for="issue" data-i18n="form.issue">Issue（可选）</label>
+        <input id="issue" name="issue" type="number" min="1" step="1" placeholder="42"
+          data-i18n-title="form.issueTitle">
       </div>
       <div class="field narrow">
-        <label for="base">Base（可选）</label>
-        <input id="base" name="base" type="text" placeholder="默认分支" spellcheck="false">
+        <label for="base" data-i18n="form.base">Base（可选）</label>
+        <input id="base" name="base" type="text" placeholder="默认分支" spellcheck="false"
+          data-i18n-placeholder="form.basePlaceholder" data-i18n-title="form.baseTitle">
       </div>
-      <button id="submit" class="primary" type="submit">检查</button>
+      <button id="submit" class="primary" type="submit" data-i18n="form.submit">检查</button>
       <div class="examples">
-        <span class="muted">示例：</span>
+        <span class="muted" data-i18n="form.examples">示例：</span>
         <button type="button" class="chip" data-repo="farion1231/cc-switch">farion1231/cc-switch</button>
         <button type="button" class="chip" data-repo="zhukunpenglinyutong/desktop-cc-gui">zhukunpenglinyutong/desktop-cc-gui</button>
         <button type="button" class="chip" data-repo="t8y2/dbx">t8y2/dbx</button>
@@ -52,12 +60,12 @@
       <div class="progress-body">
         <p id="progress-text">正在检查…</p>
         <div class="bar"><span></span></div>
-        <p class="muted hint">每次完整检查要 12–15 次 GitHub API 调用，通常 10–20 秒。</p>
+        <p class="muted hint" data-i18n="progress.hint">每次完整检查要 12–15 次 GitHub API 调用，通常 10–20 秒。</p>
       </div>
     </section>
 
     <section id="error-box" class="card error" hidden role="alert">
-      <h3 id="error-title">检查失败</h3>
+      <h3 id="error-title" data-i18n="error.title">检查失败</h3>
       <pre id="error-message"></pre>
       <p id="error-hint" class="muted"></p>
     </section>
@@ -72,33 +80,38 @@
       </div>
 
       <div class="actions">
-        <button id="export-json" class="ghost" type="button">导出 JSON</button>
-        <button id="copy-cli" class="ghost" type="button">复制 CLI 命令</button>
-        <a id="open-repo" class="ghost link" href="#" target="_blank" rel="noreferrer">打开仓库页</a>
+        <button id="export-json" class="ghost" type="button" data-i18n="action.export"
+          data-i18n-title="action.exportTitle">导出 JSON</button>
+        <button id="copy-cli" class="ghost" type="button" data-i18n="action.copy"
+          data-i18n-title="action.copyTitle">复制 CLI 命令</button>
+        <a id="open-repo" class="ghost link" href="#" target="_blank" rel="noreferrer"
+          data-i18n="action.openRepo" data-i18n-title="action.openRepoTitle">打开仓库页</a>
         <span id="action-note" class="muted" role="status"></span>
       </div>
 
       <div id="cards" class="cards"></div>
 
       <aside class="card next">
-        <h3>下一步建议</h3>
+        <h3 data-i18n="results.nextSteps">下一步建议</h3>
         <ol id="next-steps-list"></ol>
       </aside>
     </section>
 
     <aside id="history" class="card history" hidden>
       <header class="history-head">
-        <h3>最近 10 次检查</h3>
-        <button id="history-clear" class="ghost danger" type="button">清空</button>
-        <button id="history-close" class="ghost" type="button">关闭</button>
+        <h3 data-i18n="history.title">最近 10 次检查</h3>
+        <button id="history-clear" class="ghost danger" type="button" data-i18n="history.clear"
+          data-i18n-title="history.clearTitle">清空</button>
+        <button id="history-close" class="ghost" type="button" data-i18n="history.close">关闭</button>
       </header>
       <ul id="history-list"></ul>
-      <p id="history-empty" class="muted">还没有记录。检查一次后会存在本浏览器里。</p>
+      <p id="history-empty" class="muted" data-i18n="history.empty">还没有记录。检查一次后会存在本浏览器里。</p>
     </aside>
   </main>
 
   <footer class="muted footer">
-    只读检查：不 clone、不改仓库、不发写请求。数据来自 GitHub API（<code>gh</code> CLI 或 <code>GITHUB_TOKEN</code>）。
+    <span data-i18n="footer.note">只读检查：不 clone、不改仓库、不发写请求。</span>
+    <span data-i18n="footer.source">数据来自 GitHub API（gh CLI 或 GITHUB_TOKEN）。</span>
   </footer>
 
   <script src="/app.js"></script>

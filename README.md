@@ -262,6 +262,7 @@ pr-preflight ui --host 0.0.0.0     # 对局域网开放，页面顶部会挂警�
 - 填 `owner/repo`（可选 Issue / Base）点「检查」，顶部结论条给出 PASS/WARN/BLOCK 和阻塞/警告/通过计数；
 - 每条规则一张卡片：级别、名称、消息、`文件:行号` 证据与原文片段；被 CI 跳过的 workflow 单独列出；
 - 底部「下一步建议」，以及导出 JSON、复制等价的 CLI 命令、打开仓库页；
+- 右上角「中文 / EN」切换：标题、表头、按钮、提示、错误、空状态和 tooltip 都有中英两份，点一下即时生效并记在 `localStorage`；第一次打开时按浏览器语言选（中文→中文，其余→英文），同时更新 `<html lang>`，页面文案表就是 `assets/i18n.json`，测试校验中英键集合一致、页面引用的键都存在；
 - 最近 10 次检查存在浏览器 `localStorage`，点一下就回看当时的结果；
 - 加载中显示耗时进度；`gh` 未登录、仓库不存在（404）、网络失败都会给出具体错误和排查提示，不会白屏。
 
@@ -372,7 +373,7 @@ ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.082s
 ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.123s
 ```
 
-116 个用例（含子测试），全部离线。`internal/preflight` 用 `testdata/` 里 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求；`internal/ui` 有 17 个页面/接口用例：`httptest` + 注入的 runner，不碰网络，覆盖正常返回、非法 repo/issue/base、runner 报错（502）、方法不对（405）、并发只跑一个（429）、`/api/health`、`go:embed` 里的表单与结果容器。
+118 个用例（含子测试），全部离线。`internal/preflight` 用 `testdata/` 里 6 个假仓库 + issue 的固定 JSON（PR / 被认领 / 已关闭 / 有联动 PR），`Run` 通过 `Fetcher` 接口注入一个读目录的假 client，不发任何请求；`internal/ui` 有 19 个页面/接口用例：`httptest` + 注入的 runner，不碰网络，覆盖正常返回、非法 repo/issue/base、runner 报错（502）、方法不对（405）、并发只跑一个（429）、`/api/health`、`go:embed` 里的表单与结果容器，以及 `i18n.json`（严格 JSON、中英键集合一致、页面与脚本引用的键都存在且没有无人引用的键）。
 
 `internal/diff` 的 62 个用例分两层：纯函数（numstat/name-status 解析含二进制 `-`、glob 匹配表、locale 集合比较、阈值边界、生成物识别、配置解析与错误）和在临时 git 仓库里造分支与提交的集成用例（`TestAnalyzeRules` 14 组场景覆盖四条规则的 PASS/WARN/BLOCK 与退出码，含 Go 布局下改 `internal/x.go` 不改测试必须 WARN、同时改 `x_test.go` 必须 PASS；另有 base 解析顺序、merge-base 范围、无改动、非 git 目录、空仓库、坏配置、无共同历史）。
 
@@ -441,7 +442,7 @@ internal/preflight/
   run.go        编排、配置、排序、下一步建议
 internal/ui/
   ui.go         HTTP 服务（/api/check、/api/health、静态页）、Report → 页面 JSON、浏览器启动
-  assets/       index.html / app.css / app.js，go:embed 进二进制
+  assets/       index.html / app.css / app.js / i18n.json，go:embed 进二进制
 ```
 
 `On` 的坑单独说明：`yaml.v3` 解码成 `map[string]any` 时会把裸 `on:` 解析成布尔 `true` 键，因此工作流解析直接走 `yaml.Node` 按原始键名取值。

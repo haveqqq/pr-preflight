@@ -211,6 +211,7 @@ What the page does:
 - enter `owner/repo` (optionally Issue / Base) and press Check; the verdict bar shows PASS/WARN/BLOCK and the blocking/warning/passed counts;
 - one card per rule: level, name, message, `file:line` evidence and the quoted text; skipped CI workflows are listed separately;
 - "next steps" at the bottom, plus export JSON, copy the equivalent CLI command, and open the repository;
+- a "中文 / EN" toggle in the top-right corner: titles, section headers, buttons, hints, errors, empty states and tooltips all ship in both languages, the switch applies instantly and is remembered in `localStorage`; the first visit follows the browser language (Chinese → Chinese, anything else → English) and updates `<html lang>`. The copy table is `assets/i18n.json`; tests assert that both languages carry the same key set and that every key the page references exists;
 - the last 10 checks live in browser `localStorage`; click one to see the result again;
 - progress while running; missing `gh` login, a 404 repository and network failures each produce a concrete error instead of a blank page.
 
@@ -321,7 +322,7 @@ ok  	github.com/pr-preflight/pr-preflight/internal/preflight	0.082s
 ok  	github.com/pr-preflight/pr-preflight/internal/ui	0.123s
 ```
 
-116 cases including subtests, all offline. `internal/preflight` uses the six fake repositories in `testdata/` plus fixed issue JSON (PR / claimed / closed / linked PR), and `Run` gets a directory-reading fake client through the `Fetcher` interface, so no request is made; `internal/ui` has 17 page/API cases: `httptest` with an injected runner, covering normal results, invalid repo/issue/base, runner failure (502), wrong method (405), concurrency limit (429), `/api/health`, and the embedded form/result containers.
+118 cases including subtests, all offline. `internal/preflight` uses the six fake repositories in `testdata/` plus fixed issue JSON (PR / claimed / closed / linked PR), and `Run` gets a directory-reading fake client through the `Fetcher` interface, so no request is made; `internal/ui` has 19 page/API cases: `httptest` with an injected runner, covering normal results, invalid repo/issue/base, runner failure (502), wrong method (405), concurrency limit (429), `/api/health`, the embedded form/result containers, and `i18n.json` (strict JSON, identical key sets in both languages, every referenced key present and no unused key).
 
 The 62 cases in `internal/diff` come in two layers: pure functions (numstat/name-status parsing including binary `-`, the glob matching table, locale set comparison, threshold boundaries, generated-file detection, config parsing and its errors) and integration cases that create branches and commits in throwaway git repositories (`TestAnalyzeRules` runs 14 scenarios covering PASS/WARN/BLOCK and exit codes for the four rules, including a Go layout where changing `internal/x.go` alone must WARN and changing `internal/x_test.go` as well must pass, plus base resolution order, the merge-base range, empty ranges, non-git directories, repositories without commits, bad configs and unrelated histories).
 
@@ -390,7 +391,7 @@ internal/preflight/
   run.go       orchestration, config, ordering, next steps
 internal/ui/
   ui.go        HTTP server (/api/check, /api/health, static page), Report → page JSON, browser launch
-  assets/      index.html / app.css / app.js, embedded with go:embed
+  assets/      index.html / app.css / app.js / i18n.json, embedded with go:embed
 ```
 
 The `on` gotcha deserves a note: decoding with `yaml.v3` into `map[string]any` turns the bare `on:` key into boolean `true`, so workflow parsing walks a `yaml.Node` and reads the original key names.

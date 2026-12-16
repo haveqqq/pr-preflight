@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -199,13 +201,16 @@ func TestEmbeddedAssets(t *testing.T) {
 	if ct := page.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("content-type = %q", ct)
 	}
-	for _, want := range []string{`id="check-form"`, `id="repo"`, `id="results"`, `id="cards"`} {
+	for _, want := range []string{`id="check-form"`, `id="repo"`, `id="results"`, `id="cards"`, `id="lang-toggle"`} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("index.html 缺少 %s", want)
 		}
 	}
+	if !strings.Contains(page.Body.String(), `data-i18n="`) {
+		t.Error("index.html 没有任何 data-i18n 文案键")
+	}
 
-	for _, path := range []string{"/app.css", "/app.js"} {
+	for _, path := range []string{"/app.css", "/app.js", "/i18n.json"} {
 		rec := do(t, srv, http.MethodGet, path, "")
 		if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
 			t.Errorf("GET %s = %d, %d bytes", path, rec.Code, rec.Body.Len())
@@ -213,6 +218,106 @@ func TestEmbeddedAssets(t *testing.T) {
 	}
 	if !strings.Contains(do(t, srv, http.MethodGet, "/app.js", "").Body.String(), "/api/check") {
 		t.Error("app.js 未指向 /api/check")
+	}
+
+	// The page fetches the copy table at boot; a raw non-JSON content type
+	// would make res.json() fail and leave the page stuck in Chinese.
+	i18n := do(t, srv, http.MethodGet, "/i18n.json", "")
+	if ct := i18n.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("GET /i18n.json content-type = %q", ct)
+	}
+}
+
+/* ---------- 中英双语文案表 ---------- */
+
+// copyTable is assets/i18n.json: one flat key/value table per language.
+type copyTable map[string]map[string]string
+
+func loadCopyTable(t *testing.T) copyTable {
+	t.Helper()
+	raw, err := assets.ReadFile("assets/i18n.json")
+	if err != nil {
+		t.Fatalf("读取 i18n.json: %v", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var table copyTable
+	if err := dec.Decode(&table); err != nil {
+		t.Fatalf("i18n.json 不是严格 JSON: %v", err)
+	}
+	if dec.More() {
+		t.Fatal("i18n.json 在顶层 JSON 之后还有多余内容")
+	}
+	return table
+}
+
+// Every key must exist in both languages, with real copy on each side.
+func TestI18nTableComplete(t *testing.T) {
+	table := loadCopyTable(t)
+	zh, en := table["zh"], table["en"]
+	if len(zh) == 0 || len(en) == 0 {
+		t.Fatalf("缺少语言表: zh=%d en=%d 条", len(zh), len(en))
+	}
+	if len(zh) != len(en) {
+		t.Errorf("中英键数量不一致: zh=%d en=%d", len(zh), len(en))
+	}
+	for key, val := range zh {
+		if strings.TrimSpace(val) == "" {
+			t.Errorf("中文文案为空: %q", key)
+		}
+		if other, ok := en[key]; !ok {
+			t.Errorf("英文缺键 %q", key)
+		} else if strings.TrimSpace(other) == "" {
+			t.Errorf("英文文案为空: %q", key)
+		}
+	}
+	for key := range en {
+		if _, ok := zh[key]; !ok {
+			t.Errorf("中文缺键 %q", key)
+		}
+	}
+}
+
+var (
+	// data-i18n="key", data-i18n-title="key", data-i18n-placeholder="key", ...
+	markupKeyRe = regexp.MustCompile(`data-i18n(?:-[a-z-]+)?="([^"]+)"`)
+	// t('key') and tr('key') are the only ways app.js reads the table.
+	scriptKeyRe = regexp.MustCompile(`\btr?\(\s*'([^']+)'`)
+)
+
+// Guards both directions: markup and script never reference a missing key, and
+// the table never carries copy nobody renders.
+func TestI18nKeysMatchMarkup(t *testing.T) {
+	table := loadCopyTable(t)
+
+	page, err := assets.ReadFile("assets/index.html")
+	if err != nil {
+		t.Fatalf("读取 index.html: %v", err)
+	}
+	script, err := assets.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatalf("读取 app.js: %v", err)
+	}
+
+	used := map[string]bool{}
+	for _, m := range markupKeyRe.FindAllStringSubmatch(string(page), -1) {
+		used[m[1]] = true
+	}
+	for _, m := range scriptKeyRe.FindAllStringSubmatch(string(script), -1) {
+		used[m[1]] = true
+	}
+
+	for key := range used {
+		if _, ok := table["zh"][key]; !ok {
+			t.Errorf("页面引用的键 %q 不在中文表里", key)
+		}
+		if _, ok := table["en"][key]; !ok {
+			t.Errorf("页面引用的键 %q 不在英文表里", key)
+		}
+	}
+	for key := range table["zh"] {
+		if !used[key] {
+			t.Errorf("文案键 %q 没有被页面引用", key)
+		}
 	}
 }
 
