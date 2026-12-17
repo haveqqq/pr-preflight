@@ -14,7 +14,7 @@ import (
 	"github.com/pr-preflight/pr-preflight/internal/ui"
 )
 
-const version = "v0.1.0"
+const version = "v0.1.2"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
